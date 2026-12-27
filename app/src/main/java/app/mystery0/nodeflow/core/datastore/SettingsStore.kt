@@ -1,6 +1,8 @@
 package app.mystery0.nodeflow.core.datastore
 
 import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -11,9 +13,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 class SettingsStore(
-    private val context: Context,
+    private val store: DataStore<Preferences>,
 ) {
-    val settings: Flow<AppSettings> = context.nodeFlowDataStore.data.map { preferences ->
+    constructor(context: Context) : this(context.nodeFlowDataStore)
+
+    val settings: Flow<AppSettings> = store.data.map { preferences ->
         val themeMode = preferences[Keys.themeMode]
             ?.let { value -> runCatching { ThemeMode.valueOf(value) }.getOrNull() }
             ?: ThemeMode.System
@@ -36,25 +40,26 @@ class SettingsStore(
             replyImageHost = preferences[Keys.replyImageHost] ?: "v2ex",
             showMemberTags = preferences[Keys.showMemberTags] ?: true,
             echEnabled = preferences[Keys.echEnabled] ?: false,
+            echPreferredIp = preferences[Keys.echPreferredIp].orEmpty(),
             echFallbackDns = preferences[Keys.echFallbackDns].orEmpty(),
             notificationReminder = preferences[Keys.notificationReminder] ?: false,
         )
     }
 
     suspend fun setThemeMode(themeMode: ThemeMode) {
-        context.nodeFlowDataStore.edit { preferences ->
+        store.edit { preferences ->
             preferences[Keys.themeMode] = themeMode.name
         }
     }
 
     suspend fun setDynamicColor(enabled: Boolean) {
-        context.nodeFlowDataStore.edit { preferences ->
+        store.edit { preferences ->
             preferences[Keys.dynamicColor] = enabled
         }
     }
 
     suspend fun setPinnedHomeNode(node: PinnedHomeNode?) {
-        context.nodeFlowDataStore.edit { preferences ->
+        store.edit { preferences ->
             if (node == null) {
                 preferences.remove(Keys.pinnedHomeNodeName)
                 preferences.remove(Keys.pinnedHomeNodeTitle)
@@ -71,25 +76,25 @@ class SettingsStore(
     }
 
     suspend fun setReplyImageHost(hostId: String) {
-        context.nodeFlowDataStore.edit { preferences ->
+        store.edit { preferences ->
             preferences[Keys.replyImageHost] = hostId
         }
     }
 
     suspend fun setShowMemberTags(enabled: Boolean) {
-        context.nodeFlowDataStore.edit { preferences ->
+        store.edit { preferences ->
             preferences[Keys.showMemberTags] = enabled
         }
     }
 
     suspend fun setNotificationReminder(enabled: Boolean) {
-        context.nodeFlowDataStore.edit { preferences ->
+        store.edit { preferences ->
             preferences[Keys.notificationReminder] = enabled
         }
     }
 
     suspend fun setCustomImageHosts(hosts: List<String>) {
-        context.nodeFlowDataStore.edit { preferences ->
+        store.edit { preferences ->
             if (hosts.isEmpty()) {
                 preferences.remove(Keys.customImageHosts)
             } else {
@@ -99,14 +104,19 @@ class SettingsStore(
     }
 
     suspend fun setEchEnabled(enabled: Boolean) {
-        context.nodeFlowDataStore.edit { it[Keys.echEnabled] = enabled }
+        store.edit { it[Keys.echEnabled] = enabled }
     }
 
     suspend fun setEchFallbackDns(server: String) {
-        context.nodeFlowDataStore.edit { it[Keys.echFallbackDns] = server }
+        store.edit { it[Keys.echFallbackDns] = server }
+    }
+
+    suspend fun setEchPreferredIp(ip: String) {
+        store.edit { it[Keys.echPreferredIp] = ip.trim() }
     }
 
     private object Keys {
+        val echPreferredIp = stringPreferencesKey("ech_preferred_ip")
         val echEnabled = booleanPreferencesKey("ech_enabled")
         val echFallbackDns = stringPreferencesKey("ech_fallback_dns")
         val themeMode = stringPreferencesKey("theme_mode")

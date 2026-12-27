@@ -16,6 +16,7 @@ data class AppSettings(
     val notificationReminder: Boolean = false,
     val echEnabled: Boolean = false,
     val echFallbackDns: String = "",
+    val echPreferredIp: String = "",
 )
 
 data class PinnedHomeNode(

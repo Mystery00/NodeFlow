@@ -1,5 +1,7 @@
 package app.mystery0.nodeflow.navigation
 
+import app.mystery0.nodeflow.feature.search.SearchScreen
+import app.mystery0.nodeflow.feature.search.SearchViewModel
 import android.widget.Toast
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -32,12 +34,17 @@ import app.mystery0.nodeflow.feature.auth.AuthScreen
 import app.mystery0.nodeflow.feature.auth.AuthViewModel
 import app.mystery0.nodeflow.feature.favorites.FavoriteTopicsScreen
 import app.mystery0.nodeflow.feature.favorites.FavoriteTopicsViewModel
+import app.mystery0.nodeflow.feature.history.BrowsingHistoryScreen
+import app.mystery0.nodeflow.feature.history.BrowsingHistoryViewModel
 import app.mystery0.nodeflow.feature.node.NodeScreen
 import app.mystery0.nodeflow.feature.node.NodeViewModel
 import app.mystery0.nodeflow.feature.profile.ProfileScreen
 import app.mystery0.nodeflow.feature.profile.ProfileViewModel
 import app.mystery0.nodeflow.feature.replyeditor.ReplyEditorEffect
 import app.mystery0.nodeflow.feature.replyeditor.ReplyEditorViewModel
+import app.mystery0.nodeflow.feature.settings.EchSettingsScreen
+import app.mystery0.nodeflow.feature.settings.ContentSettingsScreen
+import app.mystery0.nodeflow.feature.settings.StorageSettingsScreen
 import app.mystery0.nodeflow.feature.settings.SettingsScreen
 import app.mystery0.nodeflow.feature.settings.SettingsViewModel
 import app.mystery0.nodeflow.feature.topicdetail.TopicDetailScreen
@@ -100,12 +107,37 @@ fun NodeFlowNavHost(
                 onSettingsClick = {
                     navController.navigate(NodeFlowDestinations.Settings)
                 },
+                onSearchClick = { navController.navigate(NodeFlowDestinations.Search) },
+                onBrowsingHistoryClick = {
+                    navController.navigate(NodeFlowDestinations.BrowsingHistory)
+                },
                 onFavoriteTopicsClick = {
                     navController.navigate(NodeFlowDestinations.FavoriteTopics)
                 },
                 onLoginClick = {
                     navController.navigate(NodeFlowDestinations.Auth)
                 },
+            )
+        }
+        composable(NodeFlowDestinations.Search) {
+            val viewModel: SearchViewModel = koinViewModel()
+            val state by viewModel.uiState.collectAsStateWithLifecycle()
+            SearchScreen(
+                state = state,
+                onEvent = viewModel::onEvent,
+                onBackClick = { navController.popBackStack() },
+                onTopicClick = { navController.navigate(NodeFlowDestinations.topic(it)) },
+            )
+        }
+        composable(NodeFlowDestinations.BrowsingHistory) {
+            val viewModel: BrowsingHistoryViewModel = koinViewModel()
+            val state by viewModel.uiState.collectAsStateWithLifecycle()
+            BrowsingHistoryScreen(
+                state = state,
+                onEvent = viewModel::onEvent,
+                onBackClick = { navController.popBackStack() },
+                onTopicClick = { navController.navigate(NodeFlowDestinations.topic(it)) },
+                onNodeClick = navController::openNode,
             )
         }
         composable(NodeFlowDestinations.FavoriteTopics) {
@@ -127,9 +159,27 @@ fun NodeFlowNavHost(
             val state by viewModel.uiState.collectAsStateWithLifecycle()
             SettingsScreen(
                 state = state,
+                onEchClick = { navController.navigate(NodeFlowDestinations.SettingsEch) },
+                onContentClick = { navController.navigate(NodeFlowDestinations.SettingsContent) },
+                onStorageClick = { navController.navigate(NodeFlowDestinations.SettingsStorage) },
                 onEvent = viewModel::onEvent,
                 onBackClick = { navController.popBackStack() },
             )
+        }
+        composable(NodeFlowDestinations.SettingsEch) {
+            val viewModel: SettingsViewModel = koinViewModel()
+            val state by viewModel.uiState.collectAsStateWithLifecycle()
+            EchSettingsScreen(state, viewModel::onEvent, onBackClick = { navController.popBackStack() })
+        }
+        composable(NodeFlowDestinations.SettingsContent) {
+            val viewModel: SettingsViewModel = koinViewModel()
+            val state by viewModel.uiState.collectAsStateWithLifecycle()
+            ContentSettingsScreen(state, viewModel::onEvent, onBackClick = { navController.popBackStack() })
+        }
+        composable(NodeFlowDestinations.SettingsStorage) {
+            val viewModel: SettingsViewModel = koinViewModel()
+            val state by viewModel.uiState.collectAsStateWithLifecycle()
+            StorageSettingsScreen(state, viewModel::onEvent, onBackClick = { navController.popBackStack() })
         }
         composable(
             route = NodeFlowDestinations.NodeRoute,

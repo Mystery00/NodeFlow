@@ -1,21 +1,23 @@
 package app.mystery0.nodeflow.feature.topicdetail
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.paging.PagingData
 import app.mystery0.nodeflow.core.common.NodeFlowException
+import app.mystery0.nodeflow.core.model.ImageShareTarget
 import app.mystery0.nodeflow.core.model.Node
 import app.mystery0.nodeflow.core.model.Reply
+import app.mystery0.nodeflow.core.model.ThankResult
 import app.mystery0.nodeflow.core.model.Topic
 import app.mystery0.nodeflow.core.model.TopicDetail
-import app.mystery0.nodeflow.core.model.ThankResult
 import app.mystery0.nodeflow.core.model.User
 import app.mystery0.nodeflow.core.network.V2EX_ACCESS_DENIED_MESSAGE
-import app.mystery0.nodeflow.core.model.ImageShareTarget
+import app.mystery0.nodeflow.domain.history.RecordBrowsingHistoryUseCase
 import app.mystery0.nodeflow.domain.topic.GetTopicDetailUseCase
 import app.mystery0.nodeflow.domain.topic.ImageShareRepository
 import app.mystery0.nodeflow.domain.topic.TopicDetailPager
 import app.mystery0.nodeflow.domain.topic.TopicDetailSnapshot
 import app.mystery0.nodeflow.domain.topic.TopicRepository
-import androidx.paging.PagingData
+import app.mystery0.nodeflow.testing.FakeBrowsingHistoryRepository
 import com.google.common.truth.Truth.assertThat
 import java.util.ArrayDeque
 import kotlinx.coroutines.CompletableDeferred
@@ -35,6 +37,7 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TopicDetailViewModelTest {
+    private val history = FakeBrowsingHistoryRepository()
     private val testDispatcher = StandardTestDispatcher()
 
     @Before
@@ -45,6 +48,52 @@ class TopicDetailViewModelTest {
     @After
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun historyRecordsInitialLoadAndRefreshButNotReplyPagination() = runTest(testDispatcher) {
+        val initial = snapshot(replies(1..1), hasMore = true)
+        val refreshed = snapshot(replies(1..3), hasMore = false)
+        val pager = FakeTopicDetailPager()
+        pager.loadFirstResults += Result.success(initial)
+        pager.loadNextResults += Result.success(snapshot(replies(1..2), hasMore = false))
+        pager.refreshResults += Result.success(refreshed)
+        val vm = viewModel(pager)
+        advanceUntilIdle()
+        assertThat(history.recordAttempts).containsExactly(initial.detail.topic)
+        vm.onEvent(TopicDetailUiEvent.LoadMoreReplies)
+        advanceUntilIdle()
+        vm.onEvent(TopicDetailUiEvent.Refresh)
+        advanceUntilIdle()
+        assertThat(history.recordAttempts).containsExactly(initial.detail.topic, refreshed.detail.topic).inOrder()
+    }
+
+    @Test
+    fun historyFailureDoesNotReplaceSuccessfulDetail() = runTest(testDispatcher) {
+        history.recordFailure = IllegalStateException()
+        val loaded = snapshot(replies(1..2), hasMore = false)
+        val pager = FakeTopicDetailPager()
+        pager.loadFirstResults += Result.success(loaded)
+        val vm = viewModel(pager)
+        advanceUntilIdle()
+        assertThat(history.recordAttempts).containsExactly(loaded.detail.topic)
+        assertThat(vm.uiState.value.detail).isEqualTo(loaded.detail)
+        assertThat(vm.uiState.value.isLoading).isFalse()
+        assertThat(vm.uiState.value.errorMessage).isNull()
+    }
+
+    @Test
+    fun blankTitleAndFailedRefreshDoNotWriteHistory() = runTest(testDispatcher) {
+        val loaded = snapshot(emptyList(), hasMore = false)
+        val blank = loaded.detail.copy(topic = loaded.detail.topic.copy(title = "  "))
+        val pager = FakeTopicDetailPager()
+        pager.loadFirstResults += Result.success(loaded.copy(detail = blank))
+        pager.refreshResults += Result.failure(networkError())
+        val vm = viewModel(pager)
+        advanceUntilIdle()
+        vm.onEvent(TopicDetailUiEvent.Refresh)
+        advanceUntilIdle()
+        assertThat(history.recordAttempts).isEmpty()
     }
 
     @Test
@@ -551,6 +600,7 @@ class TopicDetailViewModelTest {
         setFavoriteUseCase = app.mystery0.nodeflow.domain.topic.SetFavoriteUseCase(repository),
         thankTopicUseCase = app.mystery0.nodeflow.domain.topic.ThankTopicUseCase(repository),
         thankReplyUseCase = app.mystery0.nodeflow.domain.topic.ThankReplyUseCase(repository),
+        recordBrowsingHistory = RecordBrowsingHistoryUseCase(history),
         prepareImageShareUseCase = app.mystery0.nodeflow.domain.topic.PrepareImageShareUseCase(shareRepository),
     )
 

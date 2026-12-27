@@ -16,5 +16,6 @@ interface SettingsRepository {
     suspend fun setNotificationReminder(enabled: Boolean)
     suspend fun setEchEnabled(enabled: Boolean)
     suspend fun setEchFallbackDns(server: String)
+    suspend fun setEchPreferredIp(ip: String)
     suspend fun clearCache()
 }

@@ -218,7 +218,7 @@ fun topicListMetadataWithLastReply(topic: Topic): String = buildString {
 }
 
 @Composable
-private fun ReplyCountBadge(
+internal fun ReplyCountBadge(
     replyCount: Int,
     modifier: Modifier = Modifier,
 ) {

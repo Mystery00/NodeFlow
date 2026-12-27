@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.StarBorder
@@ -59,6 +60,7 @@ fun AccountScreen(
     onLoginClick: () -> Unit,
     onFavoriteTopicsClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onBrowsingHistoryClick: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var showLogoutConfirmation by rememberSaveable(state.session.username) { mutableStateOf(false) }
@@ -105,7 +107,7 @@ fun AccountScreen(
                 placeholderLayout = { placeholder ->
                     Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
                         Box(Modifier.weight(1f)) { placeholder() }
-                        AccountMenu(false, onFavoriteTopicsClick, onSettingsClick)
+                        AccountMenu(state.isLoggedIn, onFavoriteTopicsClick, onBrowsingHistoryClick, onSettingsClick)
                     }
                 },
                 emptyContent = {
@@ -138,7 +140,7 @@ fun AccountScreen(
                             onCheckInClick = { onEvent(AccountUiEvent.CheckIn) },
                         )
                     }
-                    AccountMenu(true, onFavoriteTopicsClick, onSettingsClick)
+                    AccountMenu(true, onFavoriteTopicsClick, onBrowsingHistoryClick, onSettingsClick)
                     OutlinedButton(
                         onClick = { showLogoutConfirmation = true },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
@@ -174,7 +176,12 @@ fun AccountScreen(
 }
 
 @Composable
-private fun AccountMenu(showFavorites: Boolean, onFavoriteTopicsClick: () -> Unit, onSettingsClick: () -> Unit) {
+private fun AccountMenu(
+    showFavorites: Boolean,
+    onFavoriteTopicsClick: () -> Unit,
+    onBrowsingHistoryClick: () -> Unit,
+    onSettingsClick: () -> Unit,
+) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -183,15 +190,22 @@ private fun AccountMenu(showFavorites: Boolean, onFavoriteTopicsClick: () -> Uni
         Column {
             if (showFavorites) {
                 AccountMenuItem(stringResource(R.string.favorite_topics), Icons.Outlined.StarBorder, onFavoriteTopicsClick)
-                HorizontalDivider(
-                    modifier = Modifier.padding(start = 56.dp),
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
-                )
+                AccountMenuDivider()
             }
+            AccountMenuItem(stringResource(R.string.browsing_history), Icons.Outlined.History, onBrowsingHistoryClick)
+            AccountMenuDivider()
             AccountMenuItem(stringResource(R.string.account_settings), Icons.Outlined.Settings, onSettingsClick)
         }
     }
+}
+
+@Composable
+private fun AccountMenuDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 56.dp),
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+    )
 }
 
 @Composable

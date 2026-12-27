@@ -10,6 +10,8 @@ class UpdateSettingsUseCase(
 
     suspend fun setEchFallbackDns(server: String) = repository.setEchFallbackDns(server)
 
+    suspend fun setEchPreferredIp(ip: String) = repository.setEchPreferredIp(ip)
+
     suspend fun setThemeMode(themeMode: ThemeMode) {
         repository.setThemeMode(themeMode)
     }

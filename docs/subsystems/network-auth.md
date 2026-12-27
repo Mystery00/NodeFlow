@@ -14,11 +14,17 @@ NodeFlow 同时使用 V2EX 公开 JSON API、HTML 页面和需要登录态的网
 - V2EX descriptor 上限为 6 MiB，Imgur 为 10 MiB，均声明 PNG/JPEG/GIF/WebP。app 的 `AndroidImageContentReader` 按所选 provider 的上限读取，额外读取 1 字节检测超限；超限映射为 `FileTooLarge`，不会把截断数据交给上传适配器。
 - 历史调查中的 `native-http-supported` 表示代码和本地替身覆盖了 HTTP 流程，不是当前真实服务可用性保证。浏览器观察、MockWebServer 测试和 Android 原生客户端真实上传应分别记录，详见[调查记录](../investigations/2026-09-24-imgur-web-upload.md)。
 
+## SOV2EX 匿名搜索
+
+第三方搜索通过独立的 `sov2exClient` 请求 `https://www.sov2ex.com/api/search`，声明接受 JSON，连接、读取与整次调用超时均为 10 秒。客户端不继承 V2EX Cookie、认证拦截器或 ECH 路由。关键词、节点及作者筛选值会发送给搜索服务，Debug 基础请求日志对 `q`、`node`、`username` 脱敏。最近搜索词保存在本机，见[存储说明](storage.md)。
+
 ## ECH 直连
 
-设置 → 网络中的「尝试 ECH 直连」默认关闭。开启后为主站以及图片请求中的 `cdn.v2ex.com`、`i.v2ex.co` 和 `i.v2ex.com` 选择 ECH 连接（HTTPS 443），依次使用系统 DNS、AliDNS DoH、DNSPod DoH，最后使用用户填写的备用 DNS（IPv4、IPv6 或 HTTPS DoH 地址）。每个来源先查目标域名的 HTTPS 记录，再尝试 `cloudflare-ech.com`。记录需提供 `ech`，地址取自同一记录的地址提示或同一解析器的地址查询。
+「设置 → 网络 → ECH 加密直连」默认关闭。开启后，主站与受管图片域名的 HTTPS 443 请求使用 ECH 路由。系统 DNS、AliDNS DoH、DNSPod DoH 及可选的备用 DNS（IPv4、IPv6 或 HTTPS DoH）依次查询目标主机及 `cloudflare-ech.com`，按公网候选地址去重，最多 12 个。
 
-匿名探测要求证书校验通过，且 `/cdn-cgi/trace` 确认目标主机及 `sni=encrypted`。Coil 图片加载和保存共用匿名图片客户端，各域名独立探测并校验证书，设置页展示主站状态。可用结果按目标域名、网络和 DNS 配置缓存至 TTL 到期，最长一小时。所有来源都失败时，设置页显示错误并提供重新检测，用户可关闭开关恢复常规请求。登录、回复等业务请求继续使用既有认证和写请求重试策略。
+每轮最多并发探测 3 个节点，单节点超时 3 秒，整轮预算 8 秒。匿名 TLS 1.3 探测要求证书校验通过，且 `/cdn-cgi/trace` 确认目标主机及 `sni=encrypted`。主站优先使用可用的手动地址，否则选取延迟最低的可用节点并提示回退。图片域名仅复用各自验证通过的连接，优先匹配主站地址。结果按网络、备用 DNS 和域名缓存，成功缓存最长一小时。无可用节点时请求失败，可重新测速或关闭直连；业务请求沿用既有认证与写请求重试策略。
+
+体检依次检查 `www.v2ex.com`、`cdn.v2ex.com`、`i.v2ex.co`、`i.v2ex.com`，逐项展示加密状态、协议、机房与耗时，支持取消。解析只使用主机、SNI、TLS、HTTP 与机房字段，不展示客户端 IP 等隐私信息。
 
 ## 页面分类与错误处理约束
 

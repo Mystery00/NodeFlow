@@ -18,6 +18,24 @@ import org.junit.Test
 
 class NavigationRouteTest {
     @Test
+    fun settingsPagesHaveStableRootRoutes() {
+        assertThat(NodeFlowDestinations.Settings).isEqualTo("settings")
+        assertThat(NodeFlowDestinations.SettingsEch).isEqualTo("settings/ech")
+        assertThat(NodeFlowDestinations.SettingsContent).isEqualTo("settings/content")
+        assertThat(NodeFlowDestinations.SettingsStorage).isEqualTo("settings/storage")
+    }
+
+    @Test
+    fun search_usesStableRouteName() {
+        assertThat(NodeFlowDestinations.Search).isEqualTo("search")
+    }
+
+    @Test
+    fun browsingHistory_usesStableRouteName() {
+        assertThat(NodeFlowDestinations.BrowsingHistory).isEqualTo("browsing-history")
+    }
+
+    @Test
     fun navigationRail_startsAt600Dp() {
         assertThat(shouldUseNavigationRail(599.dp)).isFalse()
         assertThat(shouldUseNavigationRail(600.dp)).isTrue()

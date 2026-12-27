@@ -1,10 +1,12 @@
 package app.mystery0.nodeflow.feature
 
+import app.mystery0.nodeflow.feature.search.SearchViewModel
 import app.mystery0.nodeflow.AppViewModel
 import app.mystery0.nodeflow.domain.settings.ObserveSettingsUseCase
 import app.mystery0.nodeflow.feature.account.AccountViewModel
 import app.mystery0.nodeflow.feature.auth.AuthViewModel
 import app.mystery0.nodeflow.feature.favorites.FavoriteTopicsViewModel
+import app.mystery0.nodeflow.feature.history.BrowsingHistoryViewModel
 import app.mystery0.nodeflow.feature.home.HomeViewModel
 import app.mystery0.nodeflow.feature.node.NodeListViewModel
 import app.mystery0.nodeflow.feature.node.NodeViewModel
@@ -19,6 +21,9 @@ import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
 val featureModule = module {
+    viewModel { SearchViewModel(get(), get(), get(), get(), get()) }
+
+    viewModel { BrowsingHistoryViewModel(get(), get(), get()) }
     viewModel { FavoriteTopicsViewModel(get(), get()) }
 
     viewModel {
@@ -38,7 +43,7 @@ val featureModule = module {
     }
 
     viewModel {
-        TopicDetailViewModel(get(), get(), get(), get(), get(), get())
+        TopicDetailViewModel(get(), get(), get(), get(), get(), get(), get())
     }
 
 
@@ -47,7 +52,20 @@ val featureModule = module {
     }
 
     viewModel {
-        SettingsViewModel(get(), get(), get(), get(), get(), androidContext(), get<ImageHostRegistry>(), get())
+        SettingsViewModel(
+            observeSettings = get(),
+            observeMemberTagSyncedAt = get(),
+            updateSettings = get(),
+            clearCache = get(),
+            refreshMemberTags = get(),
+            applicationContext = androidContext(),
+            imageHostRegistry = get(),
+            ech = get(),
+            observeBrowsingHistoryCount = get(),
+            observeSearchHistory = get(),
+            clearBrowsingHistory = get(),
+            clearSearchHistory = get(),
+        )
     }
 
     viewModel {

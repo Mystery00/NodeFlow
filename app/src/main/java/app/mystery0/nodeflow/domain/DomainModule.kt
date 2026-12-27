@@ -1,8 +1,18 @@
 package app.mystery0.nodeflow.domain
 
+import app.mystery0.nodeflow.domain.search.SearchTopicsPagingUseCase
+import app.mystery0.nodeflow.domain.search.ObserveSearchHistoryUseCase
+import app.mystery0.nodeflow.domain.search.RecordSearchQueryUseCase
+import app.mystery0.nodeflow.domain.search.RemoveSearchQueryUseCase
+import app.mystery0.nodeflow.domain.search.ClearSearchHistoryUseCase
 import app.mystery0.nodeflow.domain.account.CheckInUseCase
 import app.mystery0.nodeflow.domain.account.GetAccountOverviewUseCase
 import app.mystery0.nodeflow.domain.auth.ObserveAuthSessionUseCase
+import app.mystery0.nodeflow.domain.history.ClearBrowsingHistoryUseCase
+import app.mystery0.nodeflow.domain.history.ObserveBrowsingHistoryCountUseCase
+import app.mystery0.nodeflow.domain.history.ObserveBrowsingHistoryUseCase
+import app.mystery0.nodeflow.domain.history.RecordBrowsingHistoryUseCase
+import app.mystery0.nodeflow.domain.history.RemoveBrowsingHistoryItemUseCase
 import app.mystery0.nodeflow.domain.membertag.ObserveMemberTagSyncedAtUseCase
 import app.mystery0.nodeflow.domain.membertag.ObserveMemberTagsUseCase
 import app.mystery0.nodeflow.domain.membertag.RefreshMemberTagsUseCase
@@ -34,6 +44,18 @@ import app.mystery0.nodeflow.domain.user.GetUserRecentActivityUseCase
 import org.koin.dsl.module
 
 val domainModule = module {
+    factory { SearchTopicsPagingUseCase(get()) }
+    factory { ObserveSearchHistoryUseCase(get()) }
+    factory { RecordSearchQueryUseCase(get()) }
+    factory { RemoveSearchQueryUseCase(get()) }
+    factory { ClearSearchHistoryUseCase(get()) }
+
+    factory { ObserveBrowsingHistoryUseCase(get()) }
+    factory { ObserveBrowsingHistoryCountUseCase(get()) }
+    factory { RecordBrowsingHistoryUseCase(get()) }
+    factory { RemoveBrowsingHistoryItemUseCase(get()) }
+    factory { ClearBrowsingHistoryUseCase(get()) }
+
     factory { ObserveUnreadNotificationCountUseCase(get()) }
     factory { GetFavoriteTopicsPagingUseCase(get()) }
 

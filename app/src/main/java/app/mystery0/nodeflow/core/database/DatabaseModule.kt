@@ -1,6 +1,7 @@
 package app.mystery0.nodeflow.core.database
 
 import androidx.room.Room
+import app.mystery0.nodeflow.core.database.dao.BrowsingHistoryDao
 import app.mystery0.nodeflow.core.database.dao.NodeDao
 import app.mystery0.nodeflow.core.database.dao.ReplyDraftDao
 import app.mystery0.nodeflow.core.database.dao.TopicDao
@@ -14,8 +15,10 @@ val databaseModule = module {
             androidContext(),
             NodeFlowDatabase::class.java,
             "nodeflow.db",
-        ).build()
+        ).addMigrations(MIGRATION_1_2).build()
     }
+
+    single<BrowsingHistoryDao> { get<NodeFlowDatabase>().browsingHistoryDao() }
 
     single<TopicDao> {
         get<NodeFlowDatabase>().topicDao()

@@ -1,6 +1,16 @@
 package app.mystery0.nodeflow.core.network.ech
 
+import app.mystery0.nodeflow.domain.settings.EchDomainTrace
+import app.mystery0.nodeflow.domain.settings.EchMeasurement
+import app.mystery0.nodeflow.domain.settings.EchNodeResult
+import app.mystery0.nodeflow.domain.settings.EchTraceState
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.ConnectionSpec
 import okhttp3.Dns
+import okhttp3.Response
+import okhttp3.TlsVersion
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.conscrypt.Conscrypt
@@ -21,6 +31,7 @@ import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
 import javax.net.ssl.X509ExtendedTrustManager
+import kotlin.coroutines.resume
 
 /**
  * EngineSocket 会给 X509ExtendedTrustManager 再套一层代理，导致它读不到 ECH 策略。
@@ -72,7 +83,7 @@ internal class EchTls {
 
     fun socketFactory(host: String, config: ByteArray): SSLSocketFactory = EchSocketFactory(context.socketFactory, host, config)
 
-    fun verify(host: String, candidate: EchCandidate): OkHttpClient? {
+    suspend fun probe(host: String, candidate: EchCandidate): EchProbeHit? {
         val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY)
             .dns(object : Dns {
                 override fun lookup(hostname: String): List<InetAddress> {
@@ -80,14 +91,100 @@ internal class EchTls {
                     return listOf(candidate.address)
                 }
             }).sslSocketFactory(socketFactory(host, candidate.config), manager)
-            .retryOnConnectionFailure(false).followRedirects(false).callTimeout(3, TimeUnit.SECONDS).build()
-        val request = Request.Builder().url("https://$host/cdn-cgi/trace").build()
-        // 探测客户端没有账号拦截器或 Cookie。只接受目标站点确认加密的响应。
-        return client.newCall(request).execute().use { response ->
-            val source = response.body.source()
-            if (!response.isSuccessful || source.request(8193)) return@use null
-            val fields = source.readUtf8().lineSequence().toSet()
-            client.takeIf { "sni=encrypted" in fields && "h=$host" in fields }
+            .connectionSpecs(listOf(ConnectionSpec.Builder(ConnectionSpec.MODERN_TLS)
+                .tlsVersions(TlsVersion.TLS_1_3).build()))
+            .retryOnConnectionFailure(false)
+            .followRedirects(false)
+            .callTimeout(ECH_PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .build()
+        val trace = inspectHost(host, client)
+        if (trace.state != EchTraceState.Encrypted) return null
+        val node = EchNodeResult(
+            ip = candidate.address.hostAddress ?: return null,
+            latencyMs = trace.latencyMs ?: return null,
+            colo = trace.colo,
+            tlsVersion = trace.tlsVersion,
+            httpProtocol = trace.httpProtocol,
+            resolverLabel = candidate.resolverLabel,
+        )
+        return EchProbeHit(client, node, candidate.ttl)
+    }
+
+    /** 取消体检或整轮超时时，同时中断正在握手或读响应的请求。 */
+    suspend fun inspectHost(host: String, client: OkHttpClient): EchDomainTrace =
+        suspendCancellableCoroutine { continuation ->
+            val request = Request.Builder().url("https://$host/cdn-cgi/trace").build()
+            val call = client.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            val start = System.nanoTime()
+            fun finish(trace: ParsedTrace) {
+                val elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
+                continuation.resume(EchDomainTrace(host, trace.state, elapsed, trace.colo, trace.tlsVersion, trace.httpProtocol))
+            }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) = finish(ParsedTrace(EchTraceState.Failed))
+
+                override fun onResponse(call: Call, response: Response) {
+                    val parsed = try {
+                        response.use {
+                            val source = it.body.source()
+                            if (it.code != 200 || source.request(8193)) ParsedTrace(EchTraceState.Failed)
+                            else parseCloudflareTrace(host, it.code, source.readUtf8())
+                        }
+                    } catch (_: IOException) {
+                        ParsedTrace(EchTraceState.Failed)
+                    }
+                    finish(parsed)
+                }
+            })
+        }
+}
+
+internal data class EchProbeHit(
+    val client: OkHttpClient,
+    val nodeResult: EchNodeResult,
+    val ttl: Long,
+) : EchMeasurement by nodeResult
+
+internal data class ParsedTrace(
+    val state: EchTraceState,
+    val colo: String? = null,
+    val tlsVersion: String? = null,
+    val httpProtocol: String? = null,
+)
+
+private val coloPattern = Regex("[A-Z]{3}")
+private val tlsPattern = Regex("TLSv[0-9]+(?:[.][0-9]+)?")
+private val httpPattern = Regex("http/[0-9]+(?:[.][0-9]+)?")
+
+/** 仅提取允许展示的协议和机房字段。主机或加密声明冲突时拒绝该响应。 */
+internal fun parseCloudflareTrace(host: String, statusCode: Int, body: String): ParsedTrace {
+    val failed = ParsedTrace(EchTraceState.Failed)
+    if (statusCode != 200) return failed
+    var matchedHost = false
+    var state: EchTraceState? = null
+    var colo: String? = null
+    var tls: String? = null
+    var http: String? = null
+    for (line in body.lineSequence()) {
+        when (line.substringBefore('=')) {
+            "h" -> {
+                if (line != "h=$host" || matchedHost) return failed
+                matchedHost = true
+            }
+            "sni" -> {
+                if (state != null) return failed
+                state = when (line) {
+                    "sni=encrypted" -> EchTraceState.Encrypted
+                    "sni=plaintext" -> EchTraceState.Plaintext
+                    else -> EchTraceState.Unknown
+                }
+            }
+            "colo" -> colo = line.substringAfter('=').takeIf(coloPattern::matches)
+            "tls" -> tls = line.substringAfter('=').takeIf(tlsPattern::matches)
+            "http" -> http = line.substringAfter('=').takeIf(httpPattern::matches)
         }
     }
+    if (!matchedHost) return failed
+    return ParsedTrace(state ?: EchTraceState.Unknown, colo, tls, http)
 }

@@ -1,7 +1,10 @@
 package app.mystery0.nodeflow.core.network
 
+import java.util.concurrent.TimeUnit
 import android.content.Context
 import android.net.ConnectivityManager
+import app.mystery0.nodeflow.core.network.ech.AndroidEchNetwork
+import app.mystery0.nodeflow.core.network.ech.EchNetwork
 import app.mystery0.nodeflow.core.network.ech.EchRouting
 import app.mystery0.nodeflow.domain.settings.EchConnection
 import app.mystery0.nodeflow.BuildConfig
@@ -13,6 +16,20 @@ import org.koin.dsl.module
 import retrofit2.Retrofit
 
 val networkModule = module {
+    // 第三方搜索不继承主站客户端的会话、认证或路由。
+    single(named("sov2exClient")) {
+        val logging = HttpLoggingInterceptor().apply {
+            redactQueryParams("q", "node", "username")
+            level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BASIC else HttpLoggingInterceptor.Level.NONE
+        }
+        OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .callTimeout(10, TimeUnit.SECONDS)
+            .addInterceptor(logging)
+            .build()
+    }
+
     single {
         Json {
             ignoreUnknownKeys = true
@@ -33,6 +50,7 @@ val networkModule = module {
     }
 
     single { get<Context>().getSystemService(ConnectivityManager::class.java) }
+    single<EchNetwork> { AndroidEchNetwork(get()) }
     single { EchRouting(get(), get()) }
     single<EchConnection> { get<EchRouting>() }
 

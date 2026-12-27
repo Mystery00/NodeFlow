@@ -1,11 +1,14 @@
 package app.mystery0.nodeflow.data
 
+import app.mystery0.nodeflow.data.search.DefaultSearchRepository
+import app.mystery0.nodeflow.domain.search.SearchRepository
 import androidx.core.content.FileProvider
 import app.mystery0.nodeflow.core.common.IO_DISPATCHER
 import app.mystery0.nodeflow.core.datastore.MemberTagStore
 import app.mystery0.nodeflow.core.datastore.SessionStore
 import app.mystery0.nodeflow.data.account.AccountOverviewRepositoryImpl
 import app.mystery0.nodeflow.data.auth.AuthRepositoryImpl
+import app.mystery0.nodeflow.data.history.DefaultBrowsingHistoryRepository
 import app.mystery0.nodeflow.data.membertag.DataStoreMemberTagCache
 import app.mystery0.nodeflow.data.membertag.MemberTagRemoteDataSource
 import app.mystery0.nodeflow.data.membertag.MemberTagRepositoryImpl
@@ -21,6 +24,7 @@ import app.mystery0.nodeflow.data.topic.TopicRepositoryImpl
 import app.mystery0.nodeflow.data.user.UserRepositoryImpl
 import app.mystery0.nodeflow.domain.account.AccountOverviewRepository
 import app.mystery0.nodeflow.domain.auth.AuthRepository
+import app.mystery0.nodeflow.domain.history.BrowsingHistoryRepository
 import app.mystery0.nodeflow.domain.membertag.MemberTagRepository
 import app.mystery0.nodeflow.domain.node.NodeRepository
 import app.mystery0.nodeflow.domain.notification.NotificationRepository
@@ -37,6 +41,10 @@ import org.koin.core.qualifier.named
 import org.koin.dsl.module
 
 val repositoryModule = module {
+    single<SearchRepository> { DefaultSearchRepository(get(), get()) }
+
+    single<BrowsingHistoryRepository> { DefaultBrowsingHistoryRepository(get()) }
+
     single<FavoriteTopicsRepository> {
         FavoriteTopicsRepositoryImpl(get(), get(named(IO_DISPATCHER)))
     }

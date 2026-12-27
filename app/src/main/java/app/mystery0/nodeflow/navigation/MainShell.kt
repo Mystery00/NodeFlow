@@ -89,6 +89,8 @@ fun MainShell(
     onNotificationTopicClick: (Long, Int?) -> Unit,
     onSettingsClick: () -> Unit,
     onFavoriteTopicsClick: () -> Unit,
+    onSearchClick: () -> Unit,
+    onBrowsingHistoryClick: () -> Unit,
     onLoginClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -134,6 +136,7 @@ fun MainShell(
                     onEvent = viewModel::onEvent,
                     onTopicClick = onTopicClick,
                     onNodeClick = onNodeClick,
+                    onSearchClick = onSearchClick,
                     homeReselectEvents = reselectRequests.home,
                 )
             }
@@ -170,6 +173,7 @@ fun MainShell(
                     onEvent = accountViewModel::onEvent,
                     onSettingsClick = onSettingsClick,
                     onFavoriteTopicsClick = onFavoriteTopicsClick,
+                    onBrowsingHistoryClick = onBrowsingHistoryClick,
                     onLoginClick = onLoginClick,
                 )
             }

@@ -75,17 +75,23 @@ class AccountScreenTest {
         val events = mutableListOf<AccountUiEvent>()
         var settingsOpened = false
         var favoritesOpened = false
+        var historyOpened = false
         composeRule.setContent {
             NodeFlowTheme(AppSettings(themeMode = ThemeMode.Light)) {
-                AccountScreen(sampleState(), events::add, { settingsOpened = true }, {}, { favoritesOpened = true })
+                AccountScreen(
+                    sampleState(), events::add, { settingsOpened = true }, {}, { favoritesOpened = true },
+                    onBrowsingHistoryClick = { historyOpened = true },
+                )
             }
         }
 
         composeRule.onNodeWithText("收藏主题").assertIsDisplayed().performClick()
-        composeRule.onNodeWithText("设置").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("浏览历史").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("设置").performScrollTo().assertIsDisplayed().performClick()
         composeRule.runOnIdle {
             assertThat(settingsOpened).isTrue()
             assertThat(favoritesOpened).isTrue()
+            assertThat(historyOpened).isTrue()
         }
         composeRule.onNodeWithText("退出登录").performScrollTo().performClick()
         composeRule.runOnIdle { assertThat(events).doesNotContain(AccountUiEvent.Logout) }
@@ -128,11 +134,20 @@ class AccountScreenTest {
     }
 
     @Test
-    fun signedOutKeepsSettingsAvailable() {
+    fun signedOutKeepsHistoryAndSettingsAvailable() {
         var opened = false
+        var historyOpened = false
         composeRule.setContent {
-            NodeFlowTheme(AppSettings()) { AccountScreen(AccountUiState(), {}, { opened = true }, {}, {}) }
+            NodeFlowTheme(AppSettings()) {
+                AccountScreen(
+                    AccountUiState(), {}, { opened = true }, {}, {},
+                    onBrowsingHistoryClick = { historyOpened = true },
+                )
+            }
         }
+        composeRule.onNodeWithText("收藏主题").assertDoesNotExist()
+        composeRule.onNodeWithText("浏览历史").assertIsDisplayed().performClick()
+        composeRule.runOnIdle { assertThat(historyOpened).isTrue() }
         composeRule.onNodeWithText("登录后查看收藏主题、回复帖子和接收消息。").assertIsDisplayed()
         composeRule.onNodeWithText("设置").performClick()
         composeRule.runOnIdle { assertThat(opened).isTrue() }

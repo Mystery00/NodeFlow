@@ -82,6 +82,10 @@ open class FakeSettingsRepository(initialSettings: AppSettings = AppSettings()) 
         settingsState.update { it.copy(echEnabled = enabled) }
     }
 
+    override suspend fun setEchPreferredIp(ip: String) {
+        settingsState.update { it.copy(echPreferredIp = ip) }
+    }
+
     override suspend fun setEchFallbackDns(server: String) {
         settingsState.update { it.copy(echFallbackDns = server) }
     }

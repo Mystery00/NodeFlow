@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.mystery0.nodeflow.core.common.isAccessDenied
 import app.mystery0.nodeflow.core.common.toUserMessage
+import app.mystery0.nodeflow.domain.history.RecordBrowsingHistoryUseCase
 import app.mystery0.nodeflow.domain.topic.GetTopicDetailUseCase
 import app.mystery0.nodeflow.domain.topic.PrepareImageShareUseCase
 import app.mystery0.nodeflow.domain.topic.SetFavoriteUseCase
@@ -12,6 +13,8 @@ import app.mystery0.nodeflow.domain.topic.ThankReplyUseCase
 import app.mystery0.nodeflow.domain.topic.ThankTopicUseCase
 import app.mystery0.nodeflow.domain.topic.TopicDetailPager
 import app.mystery0.nodeflow.domain.topic.TopicDetailSnapshot
+import java.util.logging.Logger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,6 +29,7 @@ class TopicDetailViewModel(
     private val setFavoriteUseCase: SetFavoriteUseCase,
     private val thankTopicUseCase: ThankTopicUseCase,
     private val thankReplyUseCase: ThankReplyUseCase,
+    private val recordBrowsingHistory: RecordBrowsingHistoryUseCase,
     private val prepareImageShareUseCase: PrepareImageShareUseCase,
 ) : ViewModel() {
     private val topicId: Long = checkNotNull(savedStateHandle["topicId"])
@@ -214,6 +218,22 @@ class TopicDetailViewModel(
                     onFailure = { error -> applyFailure(current, error) },
                 )
             }
+            result.onSuccess(::recordHistory)
+        }
+    }
+
+    private fun recordHistory(snapshot: TopicDetailSnapshot) {
+        val topic = snapshot.detail.topic
+        if (topic.title.isBlank()) return
+        viewModelScope.launch {
+            try {
+                recordBrowsingHistory(topic)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Logger.getLogger("TopicDetailViewModel")
+                    .warning("Failed to record browsing history: ${error.javaClass.simpleName}")
+            }
         }
     }
 
@@ -253,17 +273,13 @@ class TopicDetailViewModel(
         }
         val result = pager.loadFirst(forceRefresh)
         if (generation != loadGeneration) return null
-        var snapshot: TopicDetailSnapshot? = null
         _uiState.update { current ->
             result.fold(
-                onSuccess = { loaded ->
-                    snapshot = loaded
-                    applySnapshot(current, loaded)
-                },
+                onSuccess = { loaded -> applySnapshot(current, loaded) },
                 onFailure = { error -> applyFailure(current, error) },
             )
         }
-        return snapshot
+        return result.onSuccess(::recordHistory).getOrNull()
     }
 
     /** 顺序补页到目标楼层；回复成功时先刷新已加载页面，再触发楼层定位与高亮。 */

@@ -1,5 +1,8 @@
 package app.mystery0.nodeflow.feature.home
 
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.ui.res.stringResource
+import app.mystery0.nodeflow.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -50,6 +53,7 @@ fun HomeScreen(
     onNodeClick: (String) -> Unit,
     modifier: Modifier = Modifier,
     homeReselectEvents: Flow<Unit> = emptyFlow(),
+    onSearchClick: () -> Unit = {},
 ) {
     val topAppBarState = rememberTopAppBarState()
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(topAppBarState)
@@ -68,6 +72,9 @@ fun HomeScreen(
             TopAppBar(
                 title = { Text(state.title) },
                 actions = {
+                    IconButton(onClick = onSearchClick) {
+                        Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.search_topics))
+                    }
                     IconButton(
                         enabled = topics.loadState.refresh !is LoadState.Loading,
                         onClick = { onEvent(HomeUiEvent.Refresh) },

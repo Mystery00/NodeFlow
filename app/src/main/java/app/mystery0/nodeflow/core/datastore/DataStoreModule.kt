@@ -4,6 +4,9 @@ import org.koin.android.ext.koin.androidContext
 import org.koin.dsl.module
 
 val dataStoreModule = module {
+    single { androidContext().nodeFlowDataStore }
+    single { SearchHistoryStore(get()) }
+
     single {
         SessionStore(get())
     }

@@ -1,5 +1,6 @@
 package app.mystery0.nodeflow.data
 
+import app.mystery0.nodeflow.data.search.Sov2exRemoteDataSource
 import app.mystery0.nodeflow.core.datastore.SessionStore
 import app.mystery0.nodeflow.core.datastore.SettingsStore
 import app.mystery0.nodeflow.core.notification.NotificationReminderChecker
@@ -42,6 +43,8 @@ import app.mystery0.nodeflow.core.network.ech.EchRouting
 import okhttp3.OkHttpClient
 
 val dataSourceModule = module {
+    single { Sov2exRemoteDataSource(get(named("sov2exClient")), get(), androidContext()::getString) }
+
     single { AccountActivityStore(get<SessionStore>().session) }
     single<AccountActivityRepository> { get<AccountActivityStore>() }
     single { UnreadNotificationStore(get<SessionStore>().session) }

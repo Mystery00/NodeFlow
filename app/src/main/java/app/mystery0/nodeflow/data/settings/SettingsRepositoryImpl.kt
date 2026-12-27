@@ -22,6 +22,8 @@ class SettingsRepositoryImpl(
 
     override suspend fun setEchFallbackDns(server: String) = settingsStore.setEchFallbackDns(server)
 
+    override suspend fun setEchPreferredIp(ip: String) = settingsStore.setEchPreferredIp(ip)
+
     override suspend fun setThemeMode(themeMode: ThemeMode) {
         settingsStore.setThemeMode(themeMode)
     }

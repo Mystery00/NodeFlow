@@ -7,11 +7,13 @@ data class TopicNodeChip(
     val nodeName: String,
 )
 
-fun topicNodeChip(topic: Topic): TopicNodeChip? {
-    val nodeName = topic.node.name.trim()
+fun topicNodeChip(topic: Topic): TopicNodeChip? = topicNodeChip(topic.node.name, topic.node.title)
+
+internal fun topicNodeChip(name: String, title: String): TopicNodeChip? {
+    val nodeName = name.trim()
     if (nodeName.isBlank()) return null
     return TopicNodeChip(
-        label = topic.node.title.ifBlank { nodeName },
+        label = title.ifBlank { nodeName },
         nodeName = nodeName,
     )
 }
