@@ -1,7 +1,6 @@
 package app.mystery0.nodeflow.feature.node
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,6 +19,7 @@ import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -30,6 +30,8 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -46,12 +49,12 @@ import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import app.mystery0.nodeflow.core.common.toUserMessage
 import app.mystery0.nodeflow.core.designsystem.component.EmptyContent
-import app.mystery0.nodeflow.core.designsystem.component.ErrorContent
-import app.mystery0.nodeflow.core.designsystem.component.LoadingContent
+import app.mystery0.nodeflow.core.designsystem.component.ScreenStateContent
 import app.mystery0.nodeflow.core.model.Topic
-import app.mystery0.nodeflow.core.ui.ListRefreshIndicator
 import app.mystery0.nodeflow.core.ui.NodeFlowHorizontalRefreshIndicator
+import app.mystery0.nodeflow.core.ui.NodeFlowPullToRefreshBox
 import app.mystery0.nodeflow.core.ui.TopicListItem
+import app.mystery0.nodeflow.core.ui.listContentPadding
 import app.mystery0.nodeflow.core.ui.rememberRefreshErrorSnackbar
 import coil3.compose.AsyncImage
 
@@ -66,6 +69,7 @@ fun NodeScreen(
     onLoginClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
     var showBlockConfirmation by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(state.blockNodeCompleted) {
         if (state.blockNodeCompleted) showBlockConfirmation = false
@@ -76,9 +80,10 @@ fun NodeScreen(
     ) { topics.retry() }
     Scaffold(
         snackbarHost = { SnackbarHost(refreshErrorHost) },
-        modifier = modifier,
+        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             TopAppBar(
+                scrollBehavior = scrollBehavior,
                 title = { Text(state.node?.title ?: state.nodeName) },
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {
@@ -120,25 +125,23 @@ fun NodeScreen(
         },
     ) { paddingValues ->
         val refreshState = topics.loadState.refresh
-        when {
-            refreshState is LoadState.Loading && topics.itemCount == 0 -> LoadingContent(
-                paddingValues = paddingValues,
-            )
-            refreshState is LoadState.Error && topics.itemCount == 0 -> ErrorContent(
-                message = refreshState.error.toUserMessage(),
-                onRetry = { onEvent(NodeUiEvent.Retry) },
-                paddingValues = paddingValues,
-            )
-            refreshState is LoadState.NotLoading && topics.itemCount == 0 -> EmptyContent(
-                message = "暂无节点主题",
-                paddingValues = paddingValues,
-            )
-            else -> NodeTopicList(
+        ScreenStateContent(
+            hasContent = topics.itemCount > 0,
+            isLoading = refreshState is LoadState.Loading,
+            errorMessage = (refreshState as? LoadState.Error)?.error?.toUserMessage(),
+            onRetry = { onEvent(NodeUiEvent.Retry) },
+            paddingValues = paddingValues,
+            emptyContent = {
+                EmptyContent(message = "暂无节点主题", paddingValues = paddingValues)
+            },
+        ) {
+            NodeTopicList(
                 state = state,
                 topics = topics,
                 isRefreshing = refreshState is LoadState.Loading,
                 onTopicClick = onTopicClick,
                 onNodeClick = onNodeClick,
+                onRefresh = { onEvent(NodeUiEvent.Refresh) },
                 contentPadding = paddingValues,
             )
         }
@@ -201,6 +204,7 @@ private fun BlockNodeConfirmationDialog(
             TextButton(
                 onClick = onConfirm,
                 enabled = !isBlocking,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
             ) {
                 if (isBlocking) {
                     CircularProgressIndicator(
@@ -230,19 +234,24 @@ private fun NodeTopicList(
     isRefreshing: Boolean,
     onTopicClick: (Topic) -> Unit,
     onNodeClick: (String) -> Unit,
+    onRefresh: () -> Unit,
     contentPadding: PaddingValues,
 ) {
-    Box(Modifier.fillMaxSize()) {
+    NodeFlowPullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = onRefresh,
+        indicatorTopPadding = contentPadding.calculateTopPadding(),
+        modifier = Modifier.fillMaxSize(),
+    ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                top = contentPadding.calculateTopPadding(),
-                bottom = contentPadding.calculateBottomPadding() + 80.dp,
-            ),
+            contentPadding = contentPadding.listContentPadding(extraBottom = 16.dp),
         ) {
-            item(key = "node-header") {
-                NodeHeader(state = state)
-                HorizontalDivider()
+            if (!state.node?.avatarUrl.isNullOrBlank() || !state.node?.header.isNullOrBlank()) {
+                item(key = "node-header") {
+                    NodeHeader(state = state)
+                    HorizontalDivider()
+                }
             }
             items(
                 count = topics.itemCount,
@@ -253,6 +262,7 @@ private fun NodeTopicList(
                         topic = topic,
                         onClick = { onTopicClick(topic) },
                         onNodeClick = onNodeClick,
+                        showNodeChip = false,
                     )
                 }
             }
@@ -271,11 +281,6 @@ private fun NodeTopicList(
                 is LoadState.NotLoading -> Unit
             }
         }
-        ListRefreshIndicator(
-            isRefreshing = isRefreshing,
-            itemCount = topics.itemCount,
-            topPadding = contentPadding.calculateTopPadding(),
-        )
     }
 }
 

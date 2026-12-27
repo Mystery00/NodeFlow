@@ -18,8 +18,8 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -38,7 +38,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -47,9 +46,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.mystery0.nodeflow.R
 import app.mystery0.nodeflow.core.designsystem.component.EmptyContent
-import app.mystery0.nodeflow.core.designsystem.component.ErrorContent
-import app.mystery0.nodeflow.core.designsystem.component.LoadingContent
-import app.mystery0.nodeflow.core.ui.ListRefreshIndicator
+import app.mystery0.nodeflow.core.designsystem.component.ScreenStateContent
+import app.mystery0.nodeflow.core.designsystem.component.SignedOutPromptContent
+import app.mystery0.nodeflow.core.ui.NodeFlowPullToRefreshBox
 import app.mystery0.nodeflow.core.ui.rememberRefreshErrorSnackbar
 
 @Composable
@@ -91,11 +90,42 @@ fun AccountScreen(
             )
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize()) {
-            if (state.isLoggedIn && state.user != null) {
+        NodeFlowPullToRefreshBox(
+            isRefreshing = state.isLoggedIn && state.user != null && state.isLoading,
+            onRefresh = { onEvent(AccountUiEvent.Refresh) },
+            indicatorTopPadding = padding.calculateTopPadding(),
+            enabled = state.isLoggedIn && state.user != null,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            ScreenStateContent(
+                hasContent = state.isLoggedIn && state.user != null,
+                isLoading = state.isLoggedIn && state.isLoading,
+                errorMessage = state.errorMessage.takeIf { state.isLoggedIn },
+                onRetry = { onEvent(AccountUiEvent.Retry) },
+                placeholderLayout = { placeholder ->
+                    Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+                        Box(Modifier.weight(1f)) { placeholder() }
+                        AccountMenu(false, onFavoriteTopicsClick, onSettingsClick)
+                    }
+                },
+                emptyContent = {
+                    if (state.isLoggedIn) {
+                        EmptyContent(message = stringResource(R.string.account_no_profile))
+                    } else {
+                        SignedOutPromptContent(
+                            title = stringResource(R.string.account_signed_out),
+                            description = stringResource(R.string.account_login_description),
+                            onLoginClick = onLoginClick,
+                            buttonText = stringResource(R.string.favorites_login),
+                        )
+                    }
+                },
+            ) {
+                if (!state.isLoggedIn || state.user == null) return@ScreenStateContent
                 Column(
-                    modifier = Modifier.fillMaxSize().padding(padding)
+                    modifier = Modifier.fillMaxSize()
                         .verticalScroll(rememberScrollState())
+                        .padding(padding)
                         .padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
@@ -118,27 +148,7 @@ fun AccountScreen(
                         Text(stringResource(R.string.account_logout))
                     }
                 }
-            } else {
-                Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
-                    Box(Modifier.weight(1f)) {
-                        when {
-                            !state.isLoggedIn -> SignedOutContent(onLoginClick)
-                            state.isLoading -> LoadingContent()
-                            state.errorMessage != null -> ErrorContent(
-                                message = state.errorMessage,
-                                onRetry = { onEvent(AccountUiEvent.Retry) },
-                            )
-                            else -> EmptyContent(message = stringResource(R.string.account_no_profile))
-                        }
-                    }
-                    AccountMenu(false, onFavoriteTopicsClick, onSettingsClick)
-                }
             }
-            ListRefreshIndicator(
-                isRefreshing = state.isLoggedIn && state.isLoading,
-                itemCount = if (state.user != null) 1 else 0,
-                topPadding = padding.calculateTopPadding(),
-            )
         }
     }
     if (showLogoutConfirmation && state.isLoggedIn) {
@@ -164,24 +174,6 @@ fun AccountScreen(
 }
 
 @Composable
-private fun SignedOutContent(onLoginClick: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(stringResource(R.string.account_signed_out), style = MaterialTheme.typography.titleLarge)
-        Text(
-            text = stringResource(R.string.account_login_description),
-            modifier = Modifier.padding(top = 8.dp, bottom = 24.dp),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Button(onClick = onLoginClick) { Text(stringResource(R.string.favorites_login)) }
-    }
-}
-
-@Composable
 private fun AccountMenu(showFavorites: Boolean, onFavoriteTopicsClick: () -> Unit, onSettingsClick: () -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -191,6 +183,11 @@ private fun AccountMenu(showFavorites: Boolean, onFavoriteTopicsClick: () -> Uni
         Column {
             if (showFavorites) {
                 AccountMenuItem(stringResource(R.string.favorite_topics), Icons.Outlined.StarBorder, onFavoriteTopicsClick)
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 56.dp),
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+                )
             }
             AccountMenuItem(stringResource(R.string.account_settings), Icons.Outlined.Settings, onSettingsClick)
         }

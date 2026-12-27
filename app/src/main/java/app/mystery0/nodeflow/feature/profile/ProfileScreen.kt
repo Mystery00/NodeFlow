@@ -2,7 +2,6 @@ package app.mystery0.nodeflow.feature.profile
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -32,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -46,18 +46,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.mystery0.nodeflow.core.designsystem.component.EmptyContent
-import app.mystery0.nodeflow.core.designsystem.component.ErrorContent
-import app.mystery0.nodeflow.core.designsystem.component.LoadingContent
 import app.mystery0.nodeflow.core.designsystem.component.LocalMemberTags
 import app.mystery0.nodeflow.core.designsystem.component.NodeChip
-import app.mystery0.nodeflow.core.designsystem.component.UserAvatar
+import app.mystery0.nodeflow.core.designsystem.component.ScreenStateContent
 import app.mystery0.nodeflow.core.designsystem.component.memberTagsFor
 import app.mystery0.nodeflow.core.model.ProfileReply
 import app.mystery0.nodeflow.core.model.User
-import app.mystery0.nodeflow.core.ui.ListRefreshIndicator
 import app.mystery0.nodeflow.core.ui.MemberTagChips
+import app.mystery0.nodeflow.core.ui.NodeFlowPullToRefreshBox
+import app.mystery0.nodeflow.core.ui.ProfileIdentityRow
 import app.mystery0.nodeflow.core.ui.TopicListItem
+import app.mystery0.nodeflow.core.ui.formatAccountJoinDate
 import app.mystery0.nodeflow.core.ui.formatEpochSeconds
+import app.mystery0.nodeflow.core.ui.listContentPadding
 import app.mystery0.nodeflow.core.ui.rememberRefreshErrorSnackbar
 
 @Composable
@@ -94,33 +95,32 @@ fun ProfileScreen(
             )
         },
     ) { paddingValues ->
-        Box(Modifier.fillMaxSize()) {
-            when {
-                state.isLoading -> LoadingContent(paddingValues = paddingValues)
-                state.userNotFound && state.user == null -> EmptyContent(
-                    message = "该用户不存在，或账号已被停用",
-                    paddingValues = paddingValues,
-                    icon = Icons.Outlined.PersonOff,
-                )
-                state.errorMessage != null && state.user == null -> ErrorContent(
-                    message = state.errorMessage,
-                    onRetry = { onEvent(ProfileUiEvent.Retry) },
-                    paddingValues = paddingValues,
-                )
-                state.user != null -> ProfileContent(
+        NodeFlowPullToRefreshBox(
+            isRefreshing = state.isRefreshing && state.user != null,
+            onRefresh = { onEvent(ProfileUiEvent.Refresh) },
+            indicatorTopPadding = paddingValues.calculateTopPadding(),
+            enabled = state.user != null && !state.isLoading,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            ScreenStateContent(
+                hasContent = state.user != null,
+                isLoading = state.isLoading,
+                errorMessage = state.errorMessage.takeUnless { state.userNotFound },
+                onRetry = { onEvent(ProfileUiEvent.Retry) },
+                paddingValues = paddingValues,
+                emptyContent = {
+                    EmptyContent("该用户不存在，或账号已被停用", paddingValues = paddingValues, icon = Icons.Outlined.PersonOff)
+                },
+            ) {
+                ProfileContent(
                     state = state,
-                    user = state.user,
+                    user = state.user ?: return@ScreenStateContent,
                     onEvent = onEvent,
                     onTopicClick = onTopicClick,
                     onNodeClick = onNodeClick,
                     contentPadding = paddingValues,
                 )
             }
-            ListRefreshIndicator(
-                isRefreshing = state.isRefreshing,
-                itemCount = if (state.user != null) 1 else 0,
-                topPadding = paddingValues.calculateTopPadding(),
-            )
         }
     }
     if (state.isTagDialogVisible) {
@@ -146,10 +146,7 @@ private fun ProfileContent(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            top = contentPadding.calculateTopPadding(),
-            bottom = contentPadding.calculateBottomPadding() + 24.dp,
-        ),
+        contentPadding = contentPadding.listContentPadding(extraBottom = 24.dp),
     ) {
         item(key = "profile-header") {
             ProfileHeader(user = user, onEvent = onEvent)
@@ -199,52 +196,39 @@ private fun ProfileContent(
 @Composable
 private fun ProfileHeader(user: User, onEvent: (ProfileUiEvent) -> Unit) {
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        UserAvatar(
-            avatarUrl = user.avatarUrl,
-            username = user.username,
-            size = 88.dp,
-        )
-        Text(
-            text = user.username,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.SemiBold,
-        )
-        val memberTags = memberTagsFor(LocalMemberTags.current, user.username)
-        if (memberTags.isNotEmpty()) {
-            MemberTagChips(tags = memberTags)
+        ProfileIdentityRow(user)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            MemberTagChips(tags = memberTagsFor(LocalMemberTags.current, user.username))
+            TextButton(onClick = { onEvent(ProfileUiEvent.EditMemberTags) }) {
+                Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("编辑标签", style = MaterialTheme.typography.labelMedium)
+            }
         }
-        TextButton(onClick = { onEvent(ProfileUiEvent.EditMemberTags) }) {
-            Icon(
-                Icons.Outlined.Edit,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(4.dp))
-            Text("编辑标签", style = MaterialTheme.typography.labelMedium)
+        user.bio?.takeIf(String::isNotBlank)?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium)
         }
-        user.tagline?.takeIf { it.isNotBlank() }?.let {
-            Text(
-                text = it,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        user.bio?.takeIf { it.isNotBlank() }?.let {
-            Text(
-                text = it,
+        val joined = formatAccountJoinDate(user.createdAtEpochSeconds)
+        if (user.memberNumber != null || user.dailyActivityRank != null || joined != null) {
+            Surface(
                 modifier = Modifier.fillMaxWidth(),
-                style = MaterialTheme.typography.bodyMedium,
-            )
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ProfileLine(label = "会员", value = formatMemberNumber(user.memberNumber))
+                    ProfileLine(label = "今日活跃度排名", value = formatDailyActivityRank(user.dailyActivityRank))
+                    ProfileLine(label = "加入时间", value = joined)
+                }
+            }
         }
-        ProfileLine(label = "会员", value = formatMemberNumber(user.memberNumber))
-        ProfileLine(label = "今日活跃度排名", value = formatDailyActivityRank(user.dailyActivityRank))
-        ProfileLine(label = "加入时间", value = formatEpochSeconds(user.createdAtEpochSeconds))
     }
 }
 
@@ -424,6 +408,6 @@ private fun ProfileLine(label: String, value: String?) {
     Text(
         text = "$label：$value",
         modifier = Modifier.fillMaxWidth(),
-        style = MaterialTheme.typography.bodyMedium,
+        style = MaterialTheme.typography.bodySmall,
     )
 }

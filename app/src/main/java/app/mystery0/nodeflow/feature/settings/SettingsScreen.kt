@@ -7,22 +7,28 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -71,11 +77,11 @@ fun SettingsScreen(
         modifier = modifier,
         topBar = {
             TopAppBar(
-                title = { Text("设置") },
+                title = { Text(stringResource(R.string.account_settings)) },
                 navigationIcon = {
                     onBackClick?.let {
                         IconButton(onClick = it) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.action_back))
                         }
                     }
                 },
@@ -89,19 +95,16 @@ fun SettingsScreen(
                 .padding(paddingValues)
                 .verticalScroll(rememberScrollState()),
         ) {
-            SettingsSectionTitle("外观")
+            SettingsSectionTitle(stringResource(R.string.settings_appearance))
             ListItem(
-                content = { Text("深色模式") },
+                content = { Text(stringResource(R.string.settings_dark_mode)) },
                 supportingContent = {
-                    Row(
-                        modifier = Modifier.padding(top = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
+                    SettingsChoiceGroup {
                         ThemeMode.entries.forEach { mode ->
-                            FilterChip(
+                            SettingsChoiceChip(
                                 selected = state.settings.themeMode == mode,
                                 onClick = { onEvent(SettingsUiEvent.ThemeModeChanged(mode)) },
-                                label = { Text(mode.displayName) },
+                                label = stringResource(mode.labelId),
                             )
                         }
                     }
@@ -109,8 +112,8 @@ fun SettingsScreen(
             )
             HorizontalDivider()
             ListItem(
-                content = { Text("动态颜色") },
-                supportingContent = { Text("Android 12 及以上使用系统取色") },
+                content = { Text(stringResource(R.string.settings_dynamic_color)) },
+                supportingContent = { Text(stringResource(R.string.settings_dynamic_color_description)) },
                 trailingContent = {
                     Switch(
                         checked = state.settings.dynamicColor,
@@ -119,20 +122,28 @@ fun SettingsScreen(
                 },
             )
             HorizontalDivider()
-            SettingsSectionTitle("网络")
+            SettingsSectionTitle(stringResource(R.string.settings_network))
             EchSettings(state, onEvent)
             HorizontalDivider()
-            SettingsSectionTitle("内容浏览")
+            SettingsSectionTitle(stringResource(R.string.settings_browsing))
             var showAddImageHostDialog by remember { mutableStateOf(false) }
             ListItem(
-                content = { Text("自定义图床域名") },
+                content = { Text(stringResource(R.string.settings_custom_image_host)) },
                 supportingContent = {
-                    Text("已内置 i.imgur.com、i.v2ex.co、i.v2ex.com；命中这些域名的链接将尝试按图片加载")
+                    Text(stringResource(R.string.settings_custom_image_host_description))
                 },
                 trailingContent = {
-                    Button(onClick = { showAddImageHostDialog = true }) {
-                        Icon(Icons.Outlined.Add, contentDescription = null)
-                        Text("添加")
+                    Button(
+                        onClick = { showAddImageHostDialog = true },
+                        contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+                    ) {
+                        Icon(
+                            Icons.Outlined.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(ButtonDefaults.IconSize),
+                        )
+                        Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                        Text(stringResource(R.string.action_add))
                     }
                 },
             )
@@ -143,7 +154,10 @@ fun SettingsScreen(
                         IconButton(
                             onClick = { onEvent(SettingsUiEvent.RemoveCustomImageHost(host)) },
                         ) {
-                            Icon(Icons.Outlined.Delete, contentDescription = "删除 $host")
+                            Icon(
+                                Icons.Outlined.Delete,
+                                contentDescription = stringResource(R.string.settings_delete_host, host),
+                            )
                         }
                     },
                 )
@@ -164,46 +178,44 @@ fun SettingsScreen(
                     val selected = state.imageHostDescriptors.firstOrNull {
                         it.id.value == state.settings.replyImageHost
                     }
-                    if (selected == null) {
-                        Text(stringResource(R.string.settings_image_host_unknown))
-                    } else if (!selected.enabled) {
-                        Text(stringResource(R.string.settings_image_host_disabled_manual))
-                    } else {
-                        Text(selected.displayName)
+                    Column {
+                        if (selected == null) {
+                            Text(stringResource(R.string.settings_image_host_unknown))
+                        } else if (!selected.enabled) {
+                            Text(stringResource(R.string.settings_image_host_disabled_manual))
+                        }
+                        SettingsChoiceGroup {
+                            state.imageHostDescriptors.forEach { descriptor ->
+                                SettingsChoiceChip(
+                                    selected = descriptor.id.value == state.settings.replyImageHost,
+                                    onClick = {
+                                        onEvent(SettingsUiEvent.ReplyImageHostChanged(descriptor.id.value))
+                                    },
+                                    label = descriptor.displayName,
+                                )
+                            }
+                        }
                     }
                 },
             )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                state.imageHostDescriptors.forEach { descriptor ->
-                    FilterChip(
-                        selected = state.settings.replyImageHost == descriptor.id.value,
-                        onClick = {
-                            onEvent(SettingsUiEvent.ReplyImageHostChanged(descriptor.id.value))
-                        },
-                        label = { Text(descriptor.displayName) },
-                    )
-                }
-            }
             HorizontalDivider()
             ListItem(
-                content = { Text("Polish 用户标签") },
+                content = { Text(stringResource(R.string.settings_member_tags)) },
                 supportingContent = {
                     val syncedText = state.memberTagSyncedAtEpochSeconds
-                        ?.let { "上次同步：${formatEpochSeconds(it)}" }
-                        ?: "未同步"
-                    Text("展示 V2EX_Polish 插件为用户打的标签 · $syncedText")
+                        ?.let { stringResource(R.string.settings_last_sync, formatEpochSeconds(it)) }
+                        ?: stringResource(R.string.settings_not_synced)
+                    Text(stringResource(R.string.settings_member_tags_description, syncedText))
                 },
                 trailingContent = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton(
                             enabled = !state.isSyncingMemberTags,
                             onClick = { onEvent(SettingsUiEvent.SyncMemberTags) },
-                        ) { Text(if (state.isSyncingMemberTags) "同步中" else "同步") }
+                        ) {
+                            val label = if (state.isSyncingMemberTags) R.string.settings_syncing else R.string.settings_sync
+                            Text(stringResource(label))
+                        }
                         Switch(
                             checked = state.settings.showMemberTags,
                             onCheckedChange = {
@@ -214,7 +226,7 @@ fun SettingsScreen(
                 },
             )
             HorizontalDivider()
-            SettingsSectionTitle("通知")
+            SettingsSectionTitle(stringResource(R.string.settings_notifications))
             val context = LocalContext.current
             val notificationPermissionLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestPermission(),
@@ -224,8 +236,8 @@ fun SettingsScreen(
                 }
             }
             ListItem(
-                content = { Text("新消息提醒") },
-                supportingContent = { Text("每 30 分钟检查一次未读通知，有新消息时发送系统通知") },
+                content = { Text(stringResource(R.string.settings_reminder)) },
+                supportingContent = { Text(stringResource(R.string.settings_reminder_description)) },
                 trailingContent = {
                     Switch(
                         checked = state.settings.notificationReminder,
@@ -251,22 +263,29 @@ fun SettingsScreen(
                 },
             )
             HorizontalDivider()
-            SettingsSectionTitle("数据")
+            SettingsSectionTitle(stringResource(R.string.settings_data))
             ListItem(
-                content = { Text("清除缓存") },
-                supportingContent = { Text("清除主题、节点和用户缓存") },
+                content = { Text(stringResource(R.string.settings_clear_cache)) },
+                supportingContent = { Text(stringResource(R.string.settings_clear_cache_description)) },
                 trailingContent = {
                     Button(
                         enabled = !state.isClearingCache,
+                        contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
                         onClick = { onEvent(SettingsUiEvent.ClearCache) },
                     ) {
-                        Icon(Icons.Outlined.DeleteSweep, contentDescription = null)
-                        Text(if (state.isClearingCache) "清理中" else "清除")
+                        Icon(
+                            Icons.Outlined.DeleteSweep,
+                            contentDescription = null,
+                            modifier = Modifier.size(ButtonDefaults.IconSize),
+                        )
+                        Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                        val label = if (state.isClearingCache) R.string.settings_clearing else R.string.settings_clear
+                        Text(stringResource(label))
                     }
                 },
             )
             HorizontalDivider()
-            SettingsSectionTitle("关于")
+            SettingsSectionTitle(stringResource(R.string.settings_about))
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -274,16 +293,16 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "NodeFlow",
+                    text = stringResource(R.string.app_name),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Text("版本：${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-                Text("现代 Android V2EX 第三方客户端。")
-                Text("开源说明：本项目从零实现，遵循 Apache License 2.0 发布。")
+                Text(stringResource(R.string.settings_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE))
+                Text(stringResource(R.string.settings_description))
+                Text(stringResource(R.string.settings_open_source))
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "License：Apache License 2.0。",
+                    text = stringResource(R.string.settings_license),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -300,10 +319,10 @@ private fun AddImageHostDialog(
     var input by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("添加图床域名") },
+        title = { Text(stringResource(R.string.settings_add_host)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("输入域名（如 img.example.com），将同时匹配其子域名。")
+                Text(stringResource(R.string.settings_add_host_description))
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },
@@ -316,10 +335,10 @@ private fun AddImageHostDialog(
             TextButton(
                 enabled = input.isNotBlank(),
                 onClick = { onConfirm(input) },
-            ) { Text("添加") }
+            ) { Text(stringResource(R.string.action_add)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.account_cancel)) }
         },
     )
 }
@@ -341,9 +360,34 @@ private fun SettingsSectionTitle(text: String) {
     }
 }
 
-private val ThemeMode.displayName: String
+@Composable
+private fun SettingsChoiceGroup(content: @Composable () -> Unit) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun SettingsChoiceChip(selected: Boolean, onClick: () -> Unit, label: String) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label) },
+        leadingIcon = if (selected) {
+            {
+                Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize))
+            }
+        } else null,
+    )
+}
+
+private val ThemeMode.labelId: Int
     get() = when (this) {
-        ThemeMode.System -> "跟随系统"
-        ThemeMode.Light -> "浅色"
-        ThemeMode.Dark -> "深色"
+        ThemeMode.System -> R.string.settings_theme_system
+        ThemeMode.Light -> R.string.settings_theme_light
+        ThemeMode.Dark -> R.string.settings_theme_dark
     }

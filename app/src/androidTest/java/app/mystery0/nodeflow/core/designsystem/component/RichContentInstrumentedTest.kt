@@ -3,9 +3,18 @@ package app.mystery0.nodeflow.core.designsystem.component
 import android.graphics.Bitmap
 import android.graphics.drawable.Animatable
 import android.util.Base64
+import android.widget.TextView
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -13,6 +22,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.sp
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.platform.app.InstrumentationRegistry
 import app.mystery0.nodeflow.core.parser.RichContentParser
 import coil3.SingletonImageLoader
@@ -28,6 +44,116 @@ import java.io.File
 class RichContentInstrumentedTest {
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun replyTracksBodyTypographyWhenOnlyThemeChanges() {
+        val body = mutableStateOf(TextStyle(fontSize = 16.sp, lineHeight = 24.sp))
+        composeRule.setContent {
+            MaterialTheme(typography = Typography(bodyLarge = body.value)) {
+                HtmlText("普通回复")
+            }
+        }
+        fun checkTypography() {
+            composeRule.waitForIdle()
+            onView(withText("普通回复")).check { view, _ ->
+                val text = view as TextView
+                with(composeRule.density) {
+                    assertThat(text.textSize).isWithin(1f).of(body.value.fontSize.toPx())
+                    assertThat(text.lineHeight).isEqualTo(body.value.lineHeight.roundToPx())
+                }
+            }
+        }
+        checkTypography()
+        composeRule.runOnIdle { body.value = TextStyle(fontSize = 20.sp, lineHeight = 32.sp) }
+        checkTypography()
+    }
+
+    @Test
+    fun darkThemeProtectsPlainTextAndPreservesPairedLinkColors() {
+        val colors = darkColorScheme(surface = Color.Black, onSurface = Color.White)
+        val document = RichContentParser.parse(
+            """<span style="color:#333">正文</span><a href="/t/1" style="color:#000;background-color:#fff">链接</a>""",
+        )
+        composeRule.setContent {
+            MaterialTheme(colorScheme = colors) { RichContent(document) }
+        }
+        val results = mutableListOf<TextLayoutResult>()
+        composeRule.onNodeWithText("正文链接").assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        val spans = results.single().layoutInput.text.spanStyles
+        assertThat(spans.any { it.start == 0 && it.end == 2 && it.item.color == Color.White }).isTrue()
+        assertThat(spans.any {
+            it.start == 2 && it.end == 4 && it.item.color == Color.Black && it.item.background == Color.White
+        }).isTrue()
+    }
+
+    @Test
+    fun unchangedReplyReusesSpansButDispatchesToLatestHandler() {
+        val handlerId = mutableStateOf(1)
+        val calls = mutableListOf<Int>()
+        composeRule.setContent {
+            val id = handlerId.value
+            HtmlText(
+                html = """<a href="https://example.com/topic">查看引用</a>""",
+                onUrlClick = { calls.add(id) },
+            )
+        }
+        lateinit var original: CharSequence
+        onView(withText("查看引用")).check { view, _ ->
+            original = (view as TextView).text
+            view.urls.single().onClick(view)
+        }
+        composeRule.runOnIdle { handlerId.value = 2 }
+        composeRule.waitForIdle()
+        onView(withText("查看引用")).check { view, _ ->
+            assertThat((view as TextView).text).isSameInstanceAs(original)
+            view.urls.single().onClick(view)
+        }
+        assertThat(calls).containsExactly(1, 2).inOrder()
+    }
+
+    @Test
+    fun replyImageUsesDecodedPixelsOnFirstLayoutAfterReattach() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = File.createTempFile("reply-", ".png", context.cacheDir)
+        try {
+            val bitmap = Bitmap.createBitmap(300, 150, Bitmap.Config.ARGB_8888)
+            try {
+                file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            } finally {
+                bitmap.recycle()
+            }
+            val html = """<img src="${file.toURI()}" alt="回复配图">"""
+            val url = extractHtmlImageSpecs(html).single().url
+            val cache = RichContentImageSizeCache()
+            val generation = mutableStateOf(0)
+            val heights = mutableListOf<Int>()
+            composeRule.setContent {
+                CompositionLocalProvider(LocalRichContentImageSizeCache provides cache) {
+                    key(generation.value) {
+                        HtmlText(html, modifier = Modifier.onSizeChanged { heights.add(it.height) })
+                    }
+                }
+            }
+            composeRule.waitUntil(5_000) { composeRule.runOnIdle { cache.sizePx(url) != null } }
+            val bounds = composeRule.onNodeWithContentDescription("回复配图").fetchSemanticsNode().boundsInRoot
+            assertThat(bounds.width).isWithin(1f).of(300f)
+            assertThat(bounds.height).isWithin(1f).of(150f)
+            val loadedHeight = composeRule.runOnIdle {
+                assertThat(cache.sizePx(url)).isEqualTo(IntSize(300, 150))
+                val height = heights.last()
+                heights.clear()
+                generation.value++
+                height
+            }
+            composeRule.runOnIdle {
+                // 同步内存命中也必须从第一次测量起就保持真实高度。
+                assertThat(heights.first()).isEqualTo(loadedHeight)
+            }
+        } finally {
+            file.delete()
+        }
+    }
 
     @Test
     fun richContent_rendersTableVideoPosterAndIframePlaceholder() {

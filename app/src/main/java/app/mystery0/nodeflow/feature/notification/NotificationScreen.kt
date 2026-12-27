@@ -3,19 +3,20 @@ package app.mystery0.nodeflow.feature.notification
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -43,18 +45,23 @@ import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import app.mystery0.nodeflow.core.common.toUserMessage
 import app.mystery0.nodeflow.core.designsystem.component.EmptyContent
-import app.mystery0.nodeflow.core.designsystem.component.ErrorContent
 import app.mystery0.nodeflow.core.designsystem.component.HtmlText
-import app.mystery0.nodeflow.core.designsystem.component.LoadingContent
+import app.mystery0.nodeflow.core.designsystem.component.ScreenStateContent
+import app.mystery0.nodeflow.core.designsystem.component.SignedOutPromptContent
 import app.mystery0.nodeflow.core.designsystem.component.UserAvatar
 import app.mystery0.nodeflow.core.designsystem.component.ZoomableImageViewer
 import app.mystery0.nodeflow.core.link.V2exLink
 import app.mystery0.nodeflow.core.link.V2exLinkParser
 import app.mystery0.nodeflow.core.model.Notification
 import app.mystery0.nodeflow.core.model.ReplyReference
-import app.mystery0.nodeflow.core.ui.ListRefreshIndicator
+import app.mystery0.nodeflow.core.ui.ImageShareEffect
 import app.mystery0.nodeflow.core.ui.NodeFlowHorizontalRefreshIndicator
+import app.mystery0.nodeflow.core.ui.NodeFlowPullToRefreshBox
+import app.mystery0.nodeflow.core.ui.TabReselectEffect
+import app.mystery0.nodeflow.core.ui.listContentPadding
 import app.mystery0.nodeflow.core.ui.rememberRefreshErrorSnackbar
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 @Composable
 fun NotificationScreen(
@@ -63,8 +70,18 @@ fun NotificationScreen(
     onUserClick: (String) -> Unit,
     onTopicClick: (Long, Int?) -> Unit,
     modifier: Modifier = Modifier,
+    uiState: NotificationUiState = NotificationUiState(),
+    reselectEvents: Flow<Unit> = emptyFlow(),
 ) {
+    ImageShareEffect(
+        target = uiState.shareTarget,
+        error = uiState.shareError,
+        onTargetConsumed = { onEvent(NotificationUiEvent.ShareTargetConsumed) },
+        onErrorConsumed = { onEvent(NotificationUiEvent.ShareErrorConsumed) },
+    )
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
+    val listState = rememberLazyListState()
+    TabReselectEffect(reselectEvents, listState, scrollBehavior.state)
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
     val refreshErrorHost = rememberRefreshErrorSnackbar(
         (notifications.loadState.refresh as? LoadState.Error)?.error?.toUserMessage()
@@ -89,19 +106,20 @@ fun NotificationScreen(
         },
     ) { paddingValues ->
         val refreshState = notifications.loadState.refresh
-        when {
-            refreshState is LoadState.Loading && notifications.itemCount == 0 ->
-                LoadingContent(paddingValues = paddingValues)
-            refreshState is LoadState.Error && notifications.itemCount == 0 ->
-                ErrorContent(
-                    message = refreshState.error.toUserMessage(),
-                    onRetry = notifications::retry,
-                    paddingValues = paddingValues,
-                )
-            refreshState is LoadState.NotLoading && notifications.itemCount == 0 ->
+        ScreenStateContent(
+            hasContent = notifications.itemCount > 0,
+            isLoading = refreshState is LoadState.Loading,
+            errorMessage = (refreshState as? LoadState.Error)?.error?.toUserMessage(),
+            onRetry = notifications::retry,
+            paddingValues = paddingValues,
+            emptyContent = {
                 EmptyContent(message = "暂无通知", paddingValues = paddingValues)
-            else -> NotificationList(
+            },
+        ) {
+            NotificationList(
+                listState = listState,
                 notifications = notifications,
+                onRefresh = { onEvent(NotificationUiEvent.Refresh) },
                 contentPadding = paddingValues,
                 onUserClick = onUserClick,
                 onTopicClick = onTopicClick,
@@ -110,7 +128,12 @@ fun NotificationScreen(
         }
     }
     previewImageUrl?.let { imageUrl ->
-        ZoomableImageViewer(imageUrl = imageUrl, onDismiss = { previewImageUrl = null })
+        ZoomableImageViewer(
+            imageUrl = imageUrl,
+            onDismiss = { previewImageUrl = null },
+            isSharing = uiState.isSharingImage,
+            onShare = { onEvent(NotificationUiEvent.ShareImage(imageUrl)) },
+        )
     }
 }
 
@@ -125,47 +148,35 @@ fun NotificationSignedOutScreen(
             TopAppBar(title = { Text("消息") })
         },
     ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = "尚未登录",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                text = "登录后可以查看与你相关的消息。",
-                modifier = Modifier.padding(top = 8.dp, bottom = 20.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Button(onClick = onLoginClick) {
-                Text("登录")
-            }
-        }
+        SignedOutPromptContent(
+            title = "尚未登录",
+            description = "登录后可以查看与你相关的消息。",
+            onLoginClick = onLoginClick,
+            paddingValues = paddingValues,
+        )
     }
 }
 
 @Composable
 private fun NotificationList(
+    listState: LazyListState,
     notifications: LazyPagingItems<Notification>,
+    onRefresh: () -> Unit,
     contentPadding: PaddingValues,
     onUserClick: (String) -> Unit,
     onTopicClick: (Long, Int?) -> Unit,
     onImageClick: (String) -> Unit,
 ) {
-    Box(Modifier.fillMaxSize()) {
+    NodeFlowPullToRefreshBox(
+        isRefreshing = notifications.loadState.refresh is LoadState.Loading,
+        onRefresh = onRefresh,
+        indicatorTopPadding = contentPadding.calculateTopPadding(),
+        modifier = Modifier.fillMaxSize(),
+    ) {
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                top = contentPadding.calculateTopPadding(),
-                bottom = contentPadding.calculateBottomPadding() + 24.dp,
-            ),
+            contentPadding = contentPadding.listContentPadding(extraBottom = 24.dp),
         ) {
             items(
                 count = notifications.itemCount,
@@ -196,11 +207,6 @@ private fun NotificationList(
                 is LoadState.NotLoading -> Unit
             }
         }
-        ListRefreshIndicator(
-            isRefreshing = notifications.loadState.refresh is LoadState.Loading,
-            itemCount = notifications.itemCount,
-            topPadding = contentPadding.calculateTopPadding(),
-        )
     }
 }
 
@@ -226,21 +232,30 @@ private fun NotificationItem(
     }
     Column {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onTopicClick(notification.topicId, notification.replyFloor) }
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clickable(enabled = notification.actor.username.isNotBlank()) {
+                        onUserClick(notification.actor.username)
+                    }
+                    .semantics(mergeDescendants = true) {},
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 UserAvatar(
                     avatarUrl = notification.actor.avatarUrl,
                     username = notification.actor.username,
                     size = 36.dp,
-                    modifier = Modifier.clickable { onUserClick(notification.actor.username) },
                 )
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = notification.actor.username,
-                        modifier = Modifier.clickable { onUserClick(notification.actor.username) },
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -255,9 +270,6 @@ private fun NotificationItem(
             }
             Text(
                 text = notification.topicTitle,
-                modifier = Modifier.clickable {
-                    onTopicClick(notification.topicId, notification.replyFloor)
-                },
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary,

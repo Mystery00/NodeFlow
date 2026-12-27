@@ -9,10 +9,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PushPin
@@ -38,7 +39,6 @@ data class TopicListItemLayout(
     val horizontalPadding: Dp,
     val verticalPadding: Dp,
     val avatarSize: Dp,
-    val avatarCornerRadius: Dp,
     val avatarToContentSpacing: Dp,
     val contentSpacing: Dp,
     val metadataSpacing: Dp,
@@ -52,7 +52,6 @@ fun compactTopicListItemLayout(): TopicListItemLayout = TopicListItemLayout(
     horizontalPadding = 16.dp,
     verticalPadding = 12.dp,
     avatarSize = 40.dp,
-    avatarCornerRadius = 8.dp,
     avatarToContentSpacing = 12.dp,
     contentSpacing = 6.dp,
     metadataSpacing = 8.dp,
@@ -68,8 +67,9 @@ fun TopicListItem(
     onClick: () -> Unit,
     onNodeClick: (String) -> Unit,
     modifier: Modifier = Modifier,
+    showNodeChip: Boolean = true,
 ) {
-    val nodeChip = topicNodeChip(topic)
+    val nodeChip = if (showNodeChip) topicNodeChip(topic) else null
     val votesLabel = topicVotesChip(topic)
     val layout = compactTopicListItemLayout()
     val backgroundColor = if (topic.isPinned) {
@@ -93,7 +93,6 @@ fun TopicListItem(
                 avatarUrl = topic.avatarUrl,
                 username = topic.author.username,
                 size = layout.avatarSize,
-                shape = RoundedCornerShape(layout.avatarCornerRadius),
             )
             Spacer(Modifier.width(layout.avatarToContentSpacing))
             Column(
@@ -225,14 +224,14 @@ private fun ReplyCountBadge(
 ) {
     Surface(
         modifier = modifier
-            .height(22.dp)
+            .heightIn(min = 22.dp)
             .defaultMinSize(minWidth = 32.dp),
-        shape = RoundedCornerShape(11.dp),
+        shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
     ) {
         Box(
-            modifier = Modifier.padding(horizontal = 8.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(

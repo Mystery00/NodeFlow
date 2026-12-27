@@ -7,6 +7,7 @@ import app.mystery0.nodeflow.core.model.DailyCheckInResult
 import app.mystery0.nodeflow.core.model.AuthSession
 import app.mystery0.nodeflow.core.model.User
 import app.mystery0.nodeflow.core.model.UserRecentActivity
+import app.mystery0.nodeflow.core.ui.formatAccountJoinDate
 import app.mystery0.nodeflow.domain.account.AccountOverviewRepository
 import app.mystery0.nodeflow.domain.account.CheckInUseCase
 import app.mystery0.nodeflow.domain.account.GetAccountOverviewUseCase

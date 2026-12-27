@@ -8,12 +8,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -229,19 +232,19 @@ private fun RichContentTextLayout(
                     is RichInline.Text -> {
                         val spanStyle = inline.style.toComposeSpanStyle(
                             baseStyle = style,
-                            defaultTextColor = colors.onSurface,
-                            codeBackground = colors.surfaceVariant.copy(alpha = 0.55f),
+                            colors = colors,
+                            isLink = inline.linkUrl != null,
                         )
                         if (inline.linkUrl != null) {
                             withLink(LinkAnnotation.Clickable(
                                 tag = "rich-link-$index",
                                 styles = TextLinkStyles(SpanStyle(
-                                    color = colors.primary,
+                                    color = spanStyle.color,
                                     textDecoration = TextDecoration.Underline,
                                 )),
                                 linkInteractionListener = { onUrlClick(inline.linkUrl) },
                             )) {
-                                withStyle(spanStyle.copy(color = colors.primary)) { append(inline.value) }
+                                withStyle(spanStyle) { append(inline.value) }
                             }
                         } else withStyle(spanStyle) { append(inline.value) }
                     }
@@ -297,18 +300,23 @@ private fun RichContentTextLayout(
 
 private fun RichInlineStyle.toComposeSpanStyle(
     baseStyle: TextStyle,
-    defaultTextColor: Color,
-    codeBackground: Color,
+    colors: ColorScheme,
+    isLink: Boolean,
 ): SpanStyle {
     val decorations = buildList {
         if (underline) add(TextDecoration.Underline)
         if (strikethrough) add(TextDecoration.LineThrough)
     }
     val baseFontSize = baseStyle.fontSize.takeIf { it.isSp } ?: 16.sp
+    val foreground = foregroundColor?.let(::parseRichCssColor)?.let { Color(it.toInt()) }
+    val background = backgroundColor?.let(::parseRichCssColor)?.let { Color(it.toInt()) }
     return SpanStyle(
-        color = foregroundColor?.let(::parseRichCssColor)?.let { Color(it.toInt()) } ?: defaultTextColor,
-        background = backgroundColor?.let(::parseRichCssColor)?.let { Color(it.toInt()) }
-            ?: if (code) codeBackground else Color.Unspecified,
+        color = when {
+            foreground == null -> if (isLink) colors.primary else colors.onSurface
+            background != null -> foreground
+            else -> resolveReadableCssForeground(foreground, colors.surface, colors.onSurface)
+        },
+        background = background ?: if (code) colors.surfaceVariant.copy(alpha = 0.55f) else Color.Unspecified,
         fontSize = baseFontSize * fontScale,
         fontWeight = if (bold) FontWeight.Bold else null,
         fontStyle = if (italic) FontStyle.Italic else null,
@@ -321,6 +329,14 @@ private fun RichInlineStyle.toComposeSpanStyle(
             RichBaseline.Normal -> null
         },
     )
+}
+
+internal fun resolveReadableCssForeground(foreground: Color, surface: Color, fallback: Color): Color {
+    val textLuminance = foreground.compositeOver(surface).luminance()
+    val surfaceLuminance = surface.luminance()
+    val contrast = (maxOf(textLuminance, surfaceLuminance) + 0.05f) /
+        (minOf(textLuminance, surfaceLuminance) + 0.05f)
+    return if (contrast < 3f) fallback else foreground
 }
 
 internal fun parseRichCssColor(value: String): Long? {

@@ -1,9 +1,6 @@
 package app.mystery0.nodeflow.feature.favorites
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -11,7 +8,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -31,12 +27,13 @@ import androidx.paging.compose.LazyPagingItems
 import app.mystery0.nodeflow.R
 import app.mystery0.nodeflow.core.common.toUserMessage
 import app.mystery0.nodeflow.core.designsystem.component.EmptyContent
-import app.mystery0.nodeflow.core.designsystem.component.ErrorContent
-import app.mystery0.nodeflow.core.designsystem.component.LoadingContent
+import app.mystery0.nodeflow.core.designsystem.component.ScreenStateContent
+import app.mystery0.nodeflow.core.designsystem.component.SignedOutPromptContent
 import app.mystery0.nodeflow.core.model.Topic
-import app.mystery0.nodeflow.core.ui.ListRefreshIndicator
 import app.mystery0.nodeflow.core.ui.NodeFlowHorizontalRefreshIndicator
+import app.mystery0.nodeflow.core.ui.NodeFlowPullToRefreshBox
 import app.mystery0.nodeflow.core.ui.TopicListItem
+import app.mystery0.nodeflow.core.ui.listContentPadding
 
 @Composable
 fun FavoriteTopicsScreen(
@@ -80,32 +77,36 @@ fun FavoriteTopicsScreen(
         },
     ) { padding ->
         val refresh = topics.loadState.refresh
-        when {
-            favoriteTopicsRequiresLogin(state.isLoggedIn, refresh, topics.loadState.append) -> Column(
-                modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
+        val requiresLogin = favoriteTopicsRequiresLogin(state.isLoggedIn, refresh, topics.loadState.append)
+        ScreenStateContent(
+            hasContent = !requiresLogin && topics.itemCount > 0,
+            isLoading = !requiresLogin && refresh is LoadState.Loading,
+            errorMessage = if (requiresLogin) null else (refresh as? LoadState.Error)?.error?.toUserMessage(),
+            onRetry = topics::retry,
+            paddingValues = padding,
+            emptyContent = {
+                if (requiresLogin) {
+                    SignedOutPromptContent(
+                        title = stringResource(R.string.account_signed_out),
+                        description = stringResource(R.string.favorites_login_required),
+                        onLoginClick = onLoginClick,
+                        paddingValues = padding,
+                        buttonText = stringResource(R.string.favorites_login),
+                    )
+                } else {
+                    EmptyContent(message = stringResource(R.string.favorites_empty), paddingValues = padding)
+                }
+            },
+        ) {
+            NodeFlowPullToRefreshBox(
+                isRefreshing = refresh is LoadState.Loading,
+                onRefresh = { onEvent(FavoriteTopicsUiEvent.Refresh) },
+                indicatorTopPadding = padding.calculateTopPadding(),
+                modifier = Modifier.fillMaxSize(),
             ) {
-                Text(stringResource(R.string.favorites_login_required))
-                Button(onClick = onLoginClick) { Text(stringResource(R.string.favorites_login)) }
-            }
-            refresh is LoadState.Loading && topics.itemCount == 0 -> LoadingContent(paddingValues = padding)
-            refresh is LoadState.Error && topics.itemCount == 0 -> ErrorContent(
-                message = refresh.error.toUserMessage(),
-                onRetry = topics::retry,
-                paddingValues = padding,
-            )
-            refresh is LoadState.NotLoading && topics.itemCount == 0 -> EmptyContent(
-                message = stringResource(R.string.favorites_empty),
-                paddingValues = padding,
-            )
-            else -> Box(Modifier.fillMaxSize()) {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        top = padding.calculateTopPadding(),
-                        bottom = padding.calculateBottomPadding() + 24.dp,
-                    ),
+                    contentPadding = padding.listContentPadding(extraBottom = 24.dp),
                 ) {
                     if (refresh is LoadState.Error) {
                         item(key = "refresh-error") {
@@ -130,11 +131,6 @@ fun FavoriteTopicsScreen(
                         is LoadState.NotLoading -> Unit
                     }
                 }
-                ListRefreshIndicator(
-                    isRefreshing = refresh is LoadState.Loading,
-                    itemCount = topics.itemCount,
-                    topPadding = padding.calculateTopPadding(),
-                )
             }
         }
     }

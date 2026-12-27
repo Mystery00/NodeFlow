@@ -1,10 +1,12 @@
 package app.mystery0.nodeflow.navigation
 
+import androidx.compose.ui.unit.dp
 import app.mystery0.nodeflow.core.link.V2exLink
 import app.mystery0.nodeflow.core.model.AccountOverview
 import app.mystery0.nodeflow.core.model.AuthSession
 import app.mystery0.nodeflow.core.model.DailyCheckIn
 import app.mystery0.nodeflow.core.model.PinnedHomeNode
+import app.mystery0.nodeflow.core.ui.scrollToTopJumpIndex
 import app.mystery0.nodeflow.feature.account.AccountUiState
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
@@ -15,6 +17,13 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Test
 
 class NavigationRouteTest {
+    @Test
+    fun navigationRail_startsAt600Dp() {
+        assertThat(shouldUseNavigationRail(599.dp)).isFalse()
+        assertThat(shouldUseNavigationRail(600.dp)).isTrue()
+        assertThat(shouldUseNavigationRail(840.dp)).isTrue()
+    }
+
     @Test
     fun nodeList_usesStableRouteName() {
         assertThat(NodeFlowDestinations.NodeList).isEqualTo("nodes")
@@ -144,47 +153,56 @@ class NavigationRouteTest {
             avatarUrl = "https://cdn.v2ex.com/navatar/android_large.png",
         )
 
-        assertThat(homeBottomBarLabel(pinned)).isEqualTo("Android")
+        assertThat(homeBottomBarLabel(pinned, "首页")).isEqualTo("Android")
     }
 
     @Test
     fun homeBottomBarLabel_usesDefaultTextWhenNoPinnedNode() {
-        assertThat(homeBottomBarLabel(null)).isEqualTo("首页")
+        assertThat(homeBottomBarLabel(null, "默认首页")).isEqualTo("默认首页")
     }
 
     @Test
-    fun homeBottomBarAction_reselectsHomeWhenAlreadyOnHome() {
-        assertThat(homeBottomBarAction(NodeFlowDestinations.Home))
-            .isEqualTo(HomeBottomBarAction.ReselectHome)
-    }
-
-    @Test
-    fun homeBottomBarAction_navigatesHomeFromOtherTopLevelRoute() {
-        assertThat(homeBottomBarAction(NodeFlowDestinations.NodeList))
-            .isEqualTo(HomeBottomBarAction.NavigateHome)
-    }
-
-    @Test
-    fun homeReselectRequests_preservesEveryRequestUntilConsumed() = runTest {
-        val requests = HomeReselectRequests()
-
-        requests.request()
-        requests.request()
-
-        assertThat(requests.events.take(2).toList()).hasSize(2)
-    }
-
-    @Test
-    fun homeReselectRequests_doesNotReplayConsumedRequest() = runTest {
-        val requests = HomeReselectRequests()
-        requests.request()
-        requests.events.first()
-
-        val replayed = withTimeoutOrNull(1) {
-            requests.events.first()
+    fun reselectRoutesOnlyToCurrentListWithoutNavigating() = runTest {
+        val requests = TabReselectRequests()
+        val navigated = mutableListOf<String>()
+        val routes = mapOf(
+            NodeFlowDestinations.Home to requests.home,
+            NodeFlowDestinations.NodeList to requests.nodes,
+            NodeFlowDestinations.Notification to requests.notifications,
+        )
+        for ((route, events) in routes) {
+            repeat(2) { requests.dispatch(route, route, true, navigated::add) }
+            assertThat(events.take(2).toList()).hasSize(2)
+            for (stream in routes.values) {
+                assertThat(withTimeoutOrNull(1) { stream.first() }).isNull()
+            }
         }
+        assertThat(navigated).isEmpty()
+    }
 
-        assertThat(replayed).isNull()
+    @Test
+    fun changingTabNavigatesAndSignedOutReselectDoesNotQueueForNextLogin() = runTest {
+        val requests = TabReselectRequests()
+        val navigated = mutableListOf<String>()
+        val nodes = NodeFlowDestinations.NodeList
+        val home = NodeFlowDestinations.Home
+        val messages = NodeFlowDestinations.Notification
+        requests.dispatch(nodes, home, true, navigated::add)
+        requests.dispatch(home, nodes, true, navigated::add)
+        requests.dispatch(nodes, messages, false, navigated::add)
+        requests.dispatch(messages, messages, false, navigated::add)
+        assertThat(navigated).containsExactly(home, nodes, messages).inOrder()
+        for (events in listOf(requests.home, requests.nodes, requests.notifications)) {
+            assertThat(withTimeoutOrNull(1) { events.first() }).isNull()
+        }
+    }
+
+    @Test
+    fun scrollToTopOnlyJumpsBeyondFifteenItems() {
+        assertThat(scrollToTopJumpIndex(0)).isNull()
+        assertThat(scrollToTopJumpIndex(15)).isNull()
+        assertThat(scrollToTopJumpIndex(16)).isEqualTo(15)
+        assertThat(scrollToTopJumpIndex(500)).isEqualTo(15)
     }
 
     private fun loggedInSession() = AuthSession(

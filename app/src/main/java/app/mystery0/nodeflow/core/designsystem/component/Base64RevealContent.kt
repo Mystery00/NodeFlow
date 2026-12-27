@@ -1,6 +1,9 @@
 package app.mystery0.nodeflow.core.designsystem.component
 
 import android.widget.Toast
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -22,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
@@ -38,6 +42,7 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.mystery0.nodeflow.R
+import app.mystery0.nodeflow.core.designsystem.theme.NodeFlowMotion
 import app.mystery0.nodeflow.core.model.RichInline
 import app.mystery0.nodeflow.core.parser.decodeReadableBase64
 import app.mystery0.nodeflow.core.parser.recognizeContentText
@@ -78,7 +83,68 @@ internal fun Base64RevealContent(
     val stateLabel = stringResource(if (expanded) R.string.base64_expanded else R.string.base64_collapsed)
     val failedLabel = stringResource(R.string.base64_failed)
     val colors = MaterialTheme.colorScheme
-    val text = if (decoded == null) AnnotatedString(token.encoded) else buildAnnotatedString {
+    val sizeModifier = if (singleLine) Modifier else Modifier.animateContentSize()
+    Box(modifier = modifier.semantics { stateDescription = stateLabel }.then(sizeModifier)) {
+        // 底色比实际布局薄；48dp 触控区完整计入布局，不能靠越界扩展覆盖相邻文字。
+        Box(
+            Modifier.matchParentSize()
+                .padding(vertical = BASE64_BACKGROUND_INSET)
+                .clip(MaterialTheme.shapes.small)
+                .background(colors.surfaceVariant.copy(alpha = 0.45f)),
+        )
+        Row(verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top) {
+            Crossfade(
+                targetState = decoded,
+                modifier = Modifier.weight(1f, fill = false),
+                animationSpec = tween(NodeFlowMotion.MICRO_DURATION_MS),
+                label = "base64Text",
+            ) { plainText ->
+                Text(
+                    text = base64DisplayText(token, plainText, onUrlClick),
+                    modifier = Modifier.padding(
+                        start = BASE64_TEXT_START_PADDING,
+                        top = BASE64_TEXT_VERTICAL_PADDING,
+                        bottom = BASE64_TEXT_VERTICAL_PADDING,
+                    ),
+                    style = base64TextStyle(token, plainText != null, bodyStyle),
+                    color = colors.onSurface,
+                    softWrap = !singleLine,
+                    maxLines = if (singleLine) 1 else Int.MAX_VALUE,
+                )
+            }
+            IconButton(
+                onClick = {
+                    if (!state.toggle(token)) Toast.makeText(context, failedLabel, Toast.LENGTH_SHORT).show()
+                },
+                modifier = Modifier.size(BASE64_ACTION_SIZE).semantics {
+                    contentDescription = if (expanded) hideLabel else showLabel
+                },
+            ) {
+                Crossfade(
+                    targetState = expanded,
+                    animationSpec = tween(NodeFlowMotion.MICRO_DURATION_MS),
+                    label = "base64Visibility",
+                ) { visible ->
+                    Icon(
+                        imageVector = if (visible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = colors.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun base64DisplayText(
+    token: RichInline.Base64Text,
+    decoded: String?,
+    onUrlClick: (String) -> Unit,
+): AnnotatedString {
+    val colors = MaterialTheme.colorScheme
+    return if (decoded == null) AnnotatedString(token.encoded) else buildAnnotatedString {
         var end = 0
         // 解码只呈现文本，链接是独立点击目标；不递归解码、不执行 HTML。
         recognizeContentText(decoded, includeBase64 = false).forEach { match ->
@@ -94,42 +160,6 @@ internal fun Base64RevealContent(
             end = match.end
         }
         append(decoded.substring(end))
-    }
-    Box(modifier = modifier.semantics { stateDescription = stateLabel }) {
-        // 底色比实际布局薄；48dp 触控区完整计入布局，不能靠越界扩展覆盖相邻文字。
-        Box(
-            Modifier.matchParentSize()
-                .padding(vertical = BASE64_BACKGROUND_INSET)
-                .clip(MaterialTheme.shapes.small)
-                .background(colors.surfaceVariant.copy(alpha = 0.45f)),
-        )
-        Row(verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top) {
-            Text(
-                text = text,
-                modifier = Modifier.weight(1f, fill = false).padding(
-                    start = BASE64_TEXT_START_PADDING,
-                    top = BASE64_TEXT_VERTICAL_PADDING,
-                    bottom = BASE64_TEXT_VERTICAL_PADDING,
-                ),
-                style = base64TextStyle(token, expanded, bodyStyle),
-                color = colors.onSurface,
-                softWrap = !singleLine,
-                maxLines = if (singleLine) 1 else Int.MAX_VALUE,
-            )
-            IconButton(
-                onClick = {
-                    if (!state.toggle(token)) Toast.makeText(context, failedLabel, Toast.LENGTH_SHORT).show()
-                },
-                modifier = Modifier.size(BASE64_ACTION_SIZE),
-            ) {
-                Icon(
-                    imageVector = if (expanded) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
-                    contentDescription = if (expanded) hideLabel else showLabel,
-                    modifier = Modifier.size(20.dp),
-                    tint = colors.onSurfaceVariant,
-                )
-            }
-        }
     }
 }
 

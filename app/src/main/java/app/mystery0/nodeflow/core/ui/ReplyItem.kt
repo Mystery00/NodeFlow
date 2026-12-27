@@ -1,6 +1,8 @@
 package app.mystery0.nodeflow.core.ui
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
@@ -24,6 +27,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -31,8 +36,11 @@ import app.mystery0.nodeflow.core.designsystem.component.HtmlText
 import app.mystery0.nodeflow.core.designsystem.component.LocalMemberTags
 import app.mystery0.nodeflow.core.designsystem.component.UserAvatar
 import app.mystery0.nodeflow.core.designsystem.component.memberTagsFor
+import app.mystery0.nodeflow.core.designsystem.theme.NodeFlowMotion
 import app.mystery0.nodeflow.core.model.Reply
 import app.mystery0.nodeflow.core.model.ReplyReference
+
+internal val Reply.htmlContentKey: String get() = "reply:$topicId:$id"
 
 @Composable
 fun ReplyItem(
@@ -72,55 +80,69 @@ fun ReplyItem(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                UserAvatar(
-                    avatarUrl = reply.author.avatarUrl,
-                    username = reply.author.username,
-                    modifier = Modifier.clickable(enabled = authorNavigationTarget != null) {
-                        authorNavigationTarget?.let(onUserClick)
-                    },
-                    size = 32.dp,
-                )
-                Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    val memberTags = memberTagsFor(LocalMemberTags.current, reply.author.username)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Text(
-                            text = reply.author.username,
-                            modifier = Modifier.clickable(enabled = authorNavigationTarget != null) {
-                                authorNavigationTarget?.let(onUserClick)
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (isTopicAuthor) {
-                            TopicAuthorBadge()
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clickable(enabled = authorNavigationTarget != null) {
+                            authorNavigationTarget?.let(onUserClick)
                         }
-                        memberTags.forEach { tag ->
-                            MemberTagChip(tag)
-                        }
-                    }
-                    val time = formatEpochSeconds(reply.createdAtEpochSeconds)
-                    Text(
-                        text = replyMetadataText(reply.floor, time, reply.thanks),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        .semantics(mergeDescendants = true) {},
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    UserAvatar(
+                        avatarUrl = reply.author.avatarUrl,
+                        username = reply.author.username,
+                        size = 32.dp,
                     )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        val memberTags = memberTagsFor(LocalMemberTags.current, reply.author.username)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Text(
+                                text = reply.author.username,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (isTopicAuthor) {
+                                TopicAuthorBadge()
+                            }
+                            memberTags.forEach { tag ->
+                                MemberTagChip(tag)
+                            }
+                        }
+                        val time = formatEpochSeconds(reply.createdAtEpochSeconds)
+                        Text(
+                            text = replyMetadataText(reply.floor, time, reply.thanks),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 IconButton(
                     onClick = if (showDirectReplyAction) onReplyClick else onMoreClick,
+                    modifier = Modifier.semantics {
+                        contentDescription = if (showDirectReplyAction) {
+                            "回复 @${reply.author.username} #${reply.floor}"
+                        } else {
+                            "更多操作"
+                        }
+                    },
                 ) {
-                    if (showDirectReplyAction) {
+                    Crossfade(
+                        targetState = showDirectReplyAction,
+                        animationSpec = tween(NodeFlowMotion.MICRO_DURATION_MS),
+                        label = "replyAction",
+                    ) { direct ->
                         Icon(
-                            Icons.AutoMirrored.Outlined.Reply,
-                            contentDescription = "回复 @${reply.author.username} #${reply.floor}",
+                            if (direct) Icons.AutoMirrored.Outlined.Reply else Icons.Outlined.MoreVert,
+                            contentDescription = null,
                         )
-                    } else {
-                        Icon(Icons.Outlined.MoreVert, contentDescription = "更多操作")
                     }
                 }
             }
@@ -132,7 +154,7 @@ fun ReplyItem(
             }
             HtmlText(
                 html = reply.contentRendered,
-                contentKey = "reply:${reply.topicId}:${reply.id}",
+                contentKey = reply.htmlContentKey,
                 onImageClick = onImageClick,
                 onUrlClick = { url ->
                     val reference = reply.reference

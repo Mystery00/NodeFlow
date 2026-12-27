@@ -1,7 +1,6 @@
 package app.mystery0.nodeflow.feature.node
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,7 +8,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.Refresh
@@ -34,13 +35,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.mystery0.nodeflow.core.designsystem.component.EmptyContent
-import app.mystery0.nodeflow.core.designsystem.component.ErrorContent
-import app.mystery0.nodeflow.core.designsystem.component.LoadingContent
 import app.mystery0.nodeflow.core.designsystem.component.NodeChip
+import app.mystery0.nodeflow.core.designsystem.component.ScreenStateContent
 import app.mystery0.nodeflow.core.model.Node
 import app.mystery0.nodeflow.core.model.NodePlane
-import app.mystery0.nodeflow.core.ui.ListRefreshIndicator
+import app.mystery0.nodeflow.core.ui.NodeFlowPullToRefreshBox
+import app.mystery0.nodeflow.core.ui.TabReselectEffect
+import app.mystery0.nodeflow.core.ui.listContentPadding
 import app.mystery0.nodeflow.core.ui.rememberRefreshErrorSnackbar
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 fun filterNodePlanes(
     planes: List<NodePlane>,
@@ -68,8 +72,11 @@ fun NodeListScreen(
     onEvent: (NodeListUiEvent) -> Unit,
     onNodeClick: (String) -> Unit,
     modifier: Modifier = Modifier,
+    reselectEvents: Flow<Unit> = emptyFlow(),
 ) {
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
+    val listState = rememberLazyListState()
+    TabReselectEffect(reselectEvents, listState, scrollBehavior.state)
     val refreshErrorHost = rememberRefreshErrorSnackbar(state.errorMessage.takeIf { state.planes.isNotEmpty() }) {
         onEvent(NodeListUiEvent.Retry)
     }
@@ -91,18 +98,18 @@ fun NodeListScreen(
             )
         },
     ) { paddingValues ->
-        when {
-            state.isLoading -> LoadingContent(paddingValues = paddingValues)
-            state.errorMessage != null && state.planes.isEmpty() -> ErrorContent(
-                message = state.errorMessage,
-                onRetry = { onEvent(NodeListUiEvent.Retry) },
-                paddingValues = paddingValues,
-            )
-            state.planes.isEmpty() -> EmptyContent(
-                message = "暂无节点",
-                paddingValues = paddingValues,
-            )
-            else -> NodePlaneList(
+        ScreenStateContent(
+            hasContent = state.planes.isNotEmpty(),
+            isLoading = state.isLoading,
+            errorMessage = state.errorMessage,
+            onRetry = { onEvent(NodeListUiEvent.Retry) },
+            paddingValues = paddingValues,
+            emptyContent = {
+                EmptyContent(message = "暂无节点", paddingValues = paddingValues)
+            },
+        ) {
+            NodePlaneList(
+                listState = listState,
                 state = state,
                 onEvent = onEvent,
                 onNodeClick = onNodeClick,
@@ -114,6 +121,7 @@ fun NodeListScreen(
 
 @Composable
 private fun NodePlaneList(
+    listState: LazyListState,
     state: NodeListUiState,
     onEvent: (NodeListUiEvent) -> Unit,
     onNodeClick: (String) -> Unit,
@@ -122,13 +130,16 @@ private fun NodePlaneList(
     val visiblePlanes = remember(state.planes, state.query) {
         filterNodePlanes(state.planes, state.query)
     }
-    Box(Modifier.fillMaxSize()) {
+    NodeFlowPullToRefreshBox(
+        isRefreshing = state.isRefreshing,
+        onRefresh = { onEvent(NodeListUiEvent.Refresh) },
+        indicatorTopPadding = contentPadding.calculateTopPadding(),
+        modifier = Modifier.fillMaxSize(),
+    ) {
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                top = contentPadding.calculateTopPadding(),
-                bottom = contentPadding.calculateBottomPadding() + 80.dp,
-            ),
+            contentPadding = contentPadding.listContentPadding(extraBottom = 16.dp),
         ) {
             item(key = "node-search") {
                 NodeSearchField(
@@ -166,11 +177,6 @@ private fun NodePlaneList(
                 }
             }
         }
-        ListRefreshIndicator(
-            isRefreshing = state.isRefreshing,
-            itemCount = state.planes.sumOf { it.nodes.size },
-            topPadding = contentPadding.calculateTopPadding(),
-        )
     }
 }
 

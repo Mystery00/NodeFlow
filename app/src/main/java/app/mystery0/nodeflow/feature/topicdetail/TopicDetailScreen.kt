@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
-import app.mystery0.nodeflow.R
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -16,6 +15,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,11 +27,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -42,21 +42,24 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Reply
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.LocalOffer
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
@@ -65,9 +68,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -80,34 +83,36 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Alignment.Companion.BottomEnd
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withLink
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.mystery0.nodeflow.R
 import app.mystery0.nodeflow.core.designsystem.component.Base64RevealState
 import app.mystery0.nodeflow.core.designsystem.component.EmptyContent
-import app.mystery0.nodeflow.core.designsystem.component.ErrorContent
-import app.mystery0.nodeflow.core.designsystem.component.LoadingContent
 import app.mystery0.nodeflow.core.designsystem.component.LocalBase64RevealState
 import app.mystery0.nodeflow.core.designsystem.component.LocalCustomImageHosts
 import app.mystery0.nodeflow.core.designsystem.component.LocalMemberTags
+import app.mystery0.nodeflow.core.designsystem.component.LocalReplyHtmlCache
+import app.mystery0.nodeflow.core.designsystem.component.LocalRichContentImageSizeCache
 import app.mystery0.nodeflow.core.designsystem.component.NodeChip
+import app.mystery0.nodeflow.core.designsystem.component.ReplyHtmlCache
 import app.mystery0.nodeflow.core.designsystem.component.RichContent
 import app.mystery0.nodeflow.core.designsystem.component.RichContentBlockView
 import app.mystery0.nodeflow.core.designsystem.component.RichContentImageSizeCache
+import app.mystery0.nodeflow.core.designsystem.component.ScreenStateContent
+import app.mystery0.nodeflow.core.designsystem.component.UserAvatar
 import app.mystery0.nodeflow.core.designsystem.component.ZoomableImageViewer
 import app.mystery0.nodeflow.core.designsystem.component.memberTagsFor
 import app.mystery0.nodeflow.core.designsystem.component.rememberRichContentImageSizeCache
@@ -117,20 +122,32 @@ import app.mystery0.nodeflow.core.model.Reply
 import app.mystery0.nodeflow.core.model.TopicAppend
 import app.mystery0.nodeflow.core.model.TopicDetail
 import app.mystery0.nodeflow.core.parser.RichContentParser
+import app.mystery0.nodeflow.core.ui.ImageShareEffect
 import app.mystery0.nodeflow.core.ui.MemberTagChips
 import app.mystery0.nodeflow.core.ui.NodeFlowHorizontalRefreshIndicator
 import app.mystery0.nodeflow.core.ui.ReplyItem
 import app.mystery0.nodeflow.core.ui.TopicNodeChip
 import app.mystery0.nodeflow.core.ui.formatEpochSeconds
+import app.mystery0.nodeflow.core.ui.htmlContentKey
 import app.mystery0.nodeflow.core.ui.isReplyFromTopicAuthor
+import app.mystery0.nodeflow.core.ui.listContentPadding
 import app.mystery0.nodeflow.core.ui.topicNodeChip
 import app.mystery0.nodeflow.feature.replyeditor.ReplyEditorBottomSheet
 import app.mystery0.nodeflow.feature.replyeditor.ReplyEditorUiEvent
 import app.mystery0.nodeflow.feature.replyeditor.ReplyEditorUiState
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Element
+import org.jsoup.nodes.Node
+import org.jsoup.nodes.TextNode
+import org.jsoup.select.NodeVisitor
 
 private const val SecondsPerMinute = 60L
 private const val SecondsPerHour = 60L * SecondsPerMinute
@@ -192,8 +209,8 @@ fun TopicDetailScreen(
     var previewImageUrl by remember { mutableStateOf<String?>(null) }
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(rememberTopAppBarState())
     val listState = rememberLazyListState()
-    var replyFabVisible by remember { mutableStateOf(true) }
-    var previousPosition by remember { mutableStateOf(ScrollPosition(0, 0)) }
+    val touchSlop = LocalViewConfiguration.current.touchSlop
+    val replyFab = remember(detail?.topic?.id, touchSlop) { ReplyFabVisibility(touchSlop) }
     var selectedReply by remember { mutableStateOf<Reply?>(null) }
     var showTopicThankConfirmation by remember { mutableStateOf(false) }
     var pendingThankReply by remember { mutableStateOf<Reply?>(null) }
@@ -221,14 +238,8 @@ fun TopicDetailScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(listState, replyEditorState.isOpen) {
-        if (replyEditorState.isOpen) return@LaunchedEffect
-        snapshotFlow { ScrollPosition(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) }
-            .distinctUntilChanged()
-            .collect { current ->
-                replyFabVisible = replyFabVisibleAfterScroll(previousPosition, current, replyFabVisible)
-                previousPosition = current
-            }
+    LaunchedEffect(listState, replyFab) {
+        snapshotFlow { listState.canScrollBackward }.collect { if (!it) replyFab.show() }
     }
     BackHandler(enabled = replyEditorState.isOpen) {
         if (imeVisible) {
@@ -271,19 +282,18 @@ fun TopicDetailScreen(
             )
         },
     ) { paddingValues ->
-        when {
-            state.isLoading -> LoadingContent(paddingValues = paddingValues)
-            state.errorMessage != null && detail == null -> ErrorContent(
-                message = state.errorMessage,
-                onRetry = { onEvent(TopicDetailUiEvent.Retry) },
-                paddingValues = paddingValues,
-            )
-            detail == null -> EmptyContent(
-                message = "主题不存在",
-                paddingValues = paddingValues,
-            )
-            else -> TopicDetailContent(
-                detail = detail,
+        ScreenStateContent(
+            hasContent = detail != null,
+            isLoading = state.isLoading,
+            errorMessage = state.errorMessage,
+            onRetry = { onEvent(TopicDetailUiEvent.Retry) },
+            paddingValues = paddingValues,
+            emptyContent = {
+                EmptyContent(message = "主题不存在", paddingValues = paddingValues)
+            },
+        ) {
+            TopicDetailContent(
+                detail = detail ?: return@ScreenStateContent,
                 isRefreshing = state.isRefreshing,
                 errorMessage = state.errorMessage,
                 hasMoreReplies = state.hasMoreReplies,
@@ -301,6 +311,7 @@ fun TopicDetailScreen(
                 },
                 contentPadding = paddingValues,
                 listState = listState,
+                replyFab = replyFab,
                 replyEditorOpen = replyEditorState.isOpen,
                 onReplyMoreClick = { selectedReply = it },
                 onDirectReplyClick = {
@@ -312,7 +323,7 @@ fun TopicDetailScreen(
         }
     }
         AnimatedVisibility(
-            visible = detail != null && replyFabVisible && !replyEditorState.isOpen,
+            visible = detail != null && replyFab.visible && !replyEditorState.isOpen,
             modifier = Modifier.align(BottomEnd).navigationBarsPadding().padding(20.dp),
             enter = slideInVertically { it / 2 } + fadeIn() + scaleIn(),
             exit = slideOutVertically { it / 2 } + fadeOut() + scaleOut(),
@@ -330,28 +341,22 @@ fun TopicDetailScreen(
         )
     }
     selectedReply?.let { reply ->
-        ModalBottomSheet(onDismissRequest = { selectedReply = null }) {
-            Button(
-                onClick = {
-                    selectedReply = null
-                    onReplyEditorEvent(
-                        ReplyEditorUiEvent.OpenFloorReply(reply.author.username, reply.floor),
-                    )
-                },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            ) { Text("回复") }
-            TextButton(
-                onClick = {
-                    selectedReply = null
-                    pendingThankReply = reply
-                },
-                enabled = reply.isThanked == false && detail?.thankOnce != null && state.thankingReplyId == null && !state.isThankingTopic,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            ) {
-                Text(if (reply.isThanked == true) "感谢已发送" else "感谢回复者 · 10 铜币")
-            }
-            Spacer(Modifier.size(16.dp))
-        }
+        ReplyActionsSheet(
+            reply = reply,
+            canThank = reply.isThanked == false && detail?.thankOnce != null &&
+                state.thankingReplyId == null && !state.isThankingTopic,
+            onDismiss = { selectedReply = null },
+            onReply = {
+                onReplyEditorEvent(ReplyEditorUiEvent.OpenFloorReply(reply.author.username, reply.floor))
+            },
+            onThank = { pendingThankReply = reply },
+            onCopy = {
+                val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+                val text = extractPlainReplyText(reply.contentRendered)
+                clipboard?.setPrimaryClip(ClipData.newPlainText("NodeFlow reply", text))
+                Toast.makeText(context, "已复制回复内容", Toast.LENGTH_SHORT).show()
+            },
+        )
     }
     if (showTopicThankConfirmation) {
         AlertDialog(
@@ -410,25 +415,12 @@ fun TopicDetailScreen(
             },
         )
     }
-    state.shareTarget?.let { target ->
-        LaunchedEffect(target) {
-            val uri = target.contentUri.toUri()
-            val intent = Intent(Intent.ACTION_SEND).apply {
-                type = target.mimeType
-                putExtra(Intent.EXTRA_STREAM, uri)
-                clipData = ClipData.newUri(context.contentResolver, "Image", uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            context.startActivity(Intent.createChooser(intent, "分享图片"))
-            onEvent(TopicDetailUiEvent.ShareTargetConsumed)
-        }
-    }
-    state.shareError?.let { message ->
-        LaunchedEffect(message) {
-            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-            onEvent(TopicDetailUiEvent.ShareErrorConsumed)
-        }
-    }
+    ImageShareEffect(
+        target = state.shareTarget,
+        error = state.shareError,
+        onTargetConsumed = { onEvent(TopicDetailUiEvent.ShareTargetConsumed) },
+        onErrorConsumed = { onEvent(TopicDetailUiEvent.ShareErrorConsumed) },
+    )
     previewImageUrl?.let { imageUrl ->
         ZoomableImageViewer(
             imageUrl = imageUrl,
@@ -439,6 +431,91 @@ fun TopicDetailScreen(
     }
 }
 
+
+internal fun extractPlainReplyText(html: String): String = buildString {
+    // 相邻或嵌套的块共享一个换行，显式的连续 br 则保留空行。
+    fun endBlock() {
+        if (isNotEmpty() && last() != '\n') append('\n')
+    }
+
+    Jsoup.parseBodyFragment(html).body().traverse(object : NodeVisitor {
+        override fun head(node: Node, depth: Int) {
+            when {
+                node is TextNode -> {
+                    val text = node.text().replace('\u00A0', ' ')
+                    if (text.isNotBlank() || lastOrNull() != '\n') append(text)
+                }
+                node is Element && node.normalName() == "br" -> append('\n')
+                node is Element && node.isBlock -> endBlock()
+            }
+        }
+
+        override fun tail(node: Node, depth: Int) {
+            if (node is Element && node.isBlock) endBlock()
+        }
+    })
+}.lineSequence().joinToString("\n") { it.trim() }.trim()
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReplyActionsSheet(
+    reply: Reply,
+    canThank: Boolean,
+    onDismiss: () -> Unit,
+    onReply: () -> Unit,
+    onThank: () -> Unit,
+    onCopy: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) }
+    fun closeThen(action: () -> Unit) {
+        if (closing) return
+        closing = true
+        scope.launch {
+            try {
+                sheetState.hide()
+                if (!sheetState.isVisible) {
+                    onDismiss()
+                    action()
+                }
+            } finally {
+                closing = false
+            }
+        }
+    }
+    ModalBottomSheet(sheetState = sheetState, onDismissRequest = onDismiss) {
+        Text(
+            text = "#${reply.floor} · @${reply.author.username}",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        val colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+        ListItem(
+            onClick = { closeThen(onReply) },
+            leadingContent = { Icon(Icons.AutoMirrored.Outlined.Reply, contentDescription = null) },
+            colors = colors,
+        ) { Text("回复该楼层") }
+        ListItem(
+            onClick = { closeThen(onThank) },
+            enabled = canThank,
+            leadingContent = {
+                Icon(
+                    if (reply.isThanked == true) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                    contentDescription = null,
+                )
+            },
+            colors = colors,
+        ) { Text(if (reply.isThanked == true) "感谢已发送" else "感谢回复者 · 10 铜币") }
+        ListItem(
+            onClick = { closeThen(onCopy) },
+            leadingContent = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
+            colors = colors,
+        ) { Text("复制回复内容") }
+        Spacer(Modifier.size(16.dp))
+    }
+}
 
 @Composable
 private fun TopicActions(
@@ -519,6 +596,7 @@ private fun TopicDetailContent(
     onReplyFloorTargetConsumed: () -> Unit,
     contentPadding: PaddingValues,
     listState: LazyListState,
+    replyFab: ReplyFabVisibility,
     replyEditorOpen: Boolean,
     onReplyMoreClick: (Reply) -> Unit,
     onDirectReplyClick: (Reply) -> Unit,
@@ -530,11 +608,32 @@ private fun TopicDetailContent(
         RichContentParser.parse(detail.contentRendered, customImageHosts, contentKey = "topic:${detail.topic.id}:body")
     }
     val imageSizeCache = rememberRichContentImageSizeCache(detail.topic.id)
+    val htmlCache = remember(detail.topic.id) { ReplyHtmlCache() }
     val replyListStartIndex = topicReplyListIndex(
         bodyBlockCount = bodyDocument.blocks.size,
         hasAppends = detail.appends.isNotEmpty(),
         replyIndex = 0,
     )
+    LaunchedEffect(htmlCache, detail.replies, customImageHosts, replyListStartIndex) {
+        // 长列表分段移动预热范围，保留上一段，避免翻页后重新解析全部历史回复。
+        val replies = detail.replies
+        val step = (htmlCache.capacity / 4).coerceAtLeast(1)
+        // 超过容量时留一段空余，反向滚动时不会先挤掉当前窗口中的缓存。
+        val window = if (replies.size <= htmlCache.capacity) replies.size else htmlCache.capacity - step
+        val lastStart = replies.size - window
+        snapshotFlow {
+            val index = listState.firstVisibleItemIndex - replyListStartIndex
+            ((index / step - 1) * step).coerceIn(0, lastStart)
+        }.collectLatest { start ->
+            withContext(Dispatchers.Default) {
+                for (index in start until start + window) {
+                    ensureActive()
+                    val reply = replies[index]
+                    htmlCache.get(reply.contentRendered, customImageHosts, reply.htmlContentKey)
+                }
+            }
+        }
+    }
     var highlightedReplyId by remember(detail.topic.id) { mutableStateOf<Long?>(null) }
     val replyRefreshKey = if (replyFloorTarget != null) detail.replies.lastOrNull()?.id else null
     // 按需分页下目标楼层可能在补页完成后才出现，用该布尔值的翻转重新触发定位
@@ -555,6 +654,7 @@ private fun TopicDetailContent(
         if (targetIndex >= 0) {
             val replyId = detail.replies[targetIndex].id
             listState.scrollToItem(index = replyListStartIndex + targetIndex)
+            replyFab.show()
             highlightedReplyId = replyId
             delay(1400.milliseconds)
             if (highlightedReplyId == replyId) highlightedReplyId = null
@@ -562,6 +662,7 @@ private fun TopicDetailContent(
         } else if (replyFloorTarget != null) {
             if (detail.replies.isNotEmpty()) {
                 listState.scrollToItem(replyListStartIndex + detail.replies.lastIndex)
+                replyFab.show()
             }
             onReplyFloorTargetConsumed()
         }
@@ -584,30 +685,16 @@ private fun TopicDetailContent(
             null -> false
         }
     }
-    CompositionLocalProvider(LocalBase64RevealState provides revealState) {
-        Column(Modifier.fillMaxSize().padding(top = contentPadding.calculateTopPadding())) {
-            if (isRefreshing) {
-                NodeFlowHorizontalRefreshIndicator(Modifier.fillMaxWidth())
-            }
-            if (errorMessage != null) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                ) {
-                    Text(
-                        text = errorMessage,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            }
+    CompositionLocalProvider(
+        LocalBase64RevealState provides revealState,
+        LocalRichContentImageSizeCache provides imageSizeCache,
+        LocalReplyHtmlCache provides htmlCache,
+    ) {
+        Box(Modifier.fillMaxSize()) {
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().nestedScroll(replyFab),
                 state = listState,
-                contentPadding = PaddingValues(
-                    bottom = contentPadding.calculateBottomPadding() + 80.dp,
-                ),
+                contentPadding = contentPadding.listContentPadding(extraBottom = 80.dp),
             ) {
                 item(
                     key = TOPIC_DETAIL_HEADER_KEY,
@@ -704,6 +791,7 @@ private fun TopicDetailContent(
                             if (targetIndex >= 0) {
                                 coroutineScope.launch {
                                     listState.animateScrollToItem(index = replyListStartIndex + targetIndex)
+                                    replyFab.show()
                                     highlightedReplyId = reference.replyId
                                     delay(1400.milliseconds)
                                     if (highlightedReplyId == reference.replyId) {
@@ -724,6 +812,26 @@ private fun TopicDetailContent(
                             errorMessage = loadMoreError,
                             onRetry = onLoadMore,
                         )
+                    }
+                }
+            }
+            if (isRefreshing || errorMessage != null) {
+                Column(Modifier.align(Alignment.TopCenter).padding(top = contentPadding.calculateTopPadding())) {
+                    if (isRefreshing) {
+                        NodeFlowHorizontalRefreshIndicator(Modifier.fillMaxWidth())
+                    }
+                    if (errorMessage != null) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        ) {
+                            Text(
+                                text = errorMessage,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
                     }
                 }
             }
@@ -799,52 +907,42 @@ private fun TopicMetadataRow(
     val time = formatTopicMetadataTime(detail.topic.createdAtEpochSeconds)
     val nodeChip = topicDetailNodeChip(detail)
     val layout = topicDetailMetadataLayout()
-    val primaryColor = MaterialTheme.colorScheme.primary
-    // 元信息用单个 Text 渲染，保证发帖人、时间、点击数共享同一基线，
-    // 仅发帖人作为文本内的可点击链接；节点入口由末尾的 Chip 独立处理。
-    val metadata = buildAnnotatedString {
-        var isFirst = true
-        fun appendSeparator() {
-            if (!isFirst) append(" · ")
-            isFirst = false
-        }
-        if (username.isNotBlank()) {
-            appendSeparator()
-            withLink(
-                LinkAnnotation.Clickable(
-                    tag = "author",
-                    linkInteractionListener = { onUserClick(username) },
-                ),
-            ) {
-                withStyle(SpanStyle(color = primaryColor)) {
-                    append(username)
-                }
-            }
-        }
-        if (time.isNotBlank()) {
-            appendSeparator()
-            append(time)
-        }
-        detail.viewCount?.let { viewCount ->
-            appendSeparator()
-            append("$viewCount 次点击")
-        }
-    }
+    val metadata = listOfNotNull(
+        time.takeIf { it.isNotBlank() },
+        detail.viewCount?.let { "$it 次点击" },
+    ).joinToString(" · ")
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = metadata,
+        Row(
             modifier = Modifier
                 .weight(1f)
-                .horizontalScroll(rememberScrollState()),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            softWrap = false,
-        )
+                .heightIn(min = 48.dp)
+                .clickable(enabled = username.isNotBlank()) { onUserClick(username) }
+                .semantics(mergeDescendants = true) {},
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            UserAvatar(avatarUrl = detail.topic.avatarUrl, username = username, size = 36.dp)
+            Column {
+                Text(
+                    text = username,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (metadata.isNotBlank()) {
+                    Text(
+                        text = metadata,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
         nodeChip?.let { chip ->
             NodeChip(
                 title = chip.label,
@@ -873,22 +971,18 @@ private fun ReplySummaryRow(detail: TopicDetail, hasMore: Boolean) {
             append(" 条热门回复")
         }
     }
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
             text = summaryText,
-            modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
         if (detail.tags.isNotEmpty()) {
-            Spacer(Modifier.width(12.dp))
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

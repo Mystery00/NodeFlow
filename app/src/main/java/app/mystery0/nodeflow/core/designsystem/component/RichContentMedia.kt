@@ -35,6 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
@@ -62,15 +64,19 @@ import coil3.compose.AsyncImagePainter
 import coil3.compose.SubcomposeAsyncImage
 import coil3.compose.SubcomposeAsyncImageContent
 
+internal val LocalRichContentImageSizeCache = staticCompositionLocalOf<RichContentImageSizeCache?> { null }
+
 internal class RichContentImageSizeCache {
-    private val ratios = mutableMapOf<String, Float>()
+    private val sizes = mutableMapOf<String, IntSize>()
+
+    fun sizePx(url: String): IntSize? = sizes[url]
 
     fun put(url: String, width: Int, height: Int) {
-        if (width > 0 && height > 0) ratios[url] = width.toFloat() / height
+        if (width > 0 && height > 0) sizes[url] = IntSize(width, height)
     }
 
     fun aspectRatio(url: String, width: Int?, height: Int?): Float {
-        ratios[url]?.let { return it }
+        sizePx(url)?.let { return it.width.toFloat() / it.height }
         if (width != null && height != null && width > 0 && height > 0) {
             return (width.toFloat() / height).coerceIn(
                 MIN_DECLARED_MEDIA_ASPECT_RATIO,

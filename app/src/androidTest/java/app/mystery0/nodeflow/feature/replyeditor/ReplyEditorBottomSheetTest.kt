@@ -1,5 +1,6 @@
 package app.mystery0.nodeflow.feature.replyeditor
 
+import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
@@ -13,17 +14,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.mystery0.nodeflow.domain.reply.UploadedReplyImage
 import com.google.common.truth.Truth.assertThat
+import java.io.File
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -45,6 +56,81 @@ class ReplyEditorBottomSheetTest {
             composeRule.activity.window,
             composeRule.activity.window.decorView,
         ).isAppearanceLightNavigationBars = false
+    }
+
+    @Test
+    fun thumbnailOpensPreviewAndCloseReturnsToEditor() {
+        val file = File.createTempFile("thumbnail-", ".png", composeRule.activity.cacheDir)
+        val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+        try {
+            bitmap.eraseColor(AndroidColor.BLUE)
+            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            val image = UploadedReplyImage("local", file.toURI().toString(), "", "preview.png", 0L)
+            val events = mutableListOf<ReplyEditorUiEvent>()
+            composeRule.setContent {
+                MaterialTheme {
+                    ReplyEditorBottomSheet(ReplyEditorUiState(isOpen = true, images = listOf(image)), events::add, {})
+                }
+            }
+
+            composeRule.onNodeWithContentDescription("已上传图片").performScrollTo().performClick()
+            composeRule.onNodeWithContentDescription("预览图片").assertIsDisplayed()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
+                    .fetchSemanticsNodes().isEmpty()
+            }
+            composeRule.onNodeWithText("图片加载失败").assertDoesNotExist()
+            composeRule.onNodeWithContentDescription("关闭大图").assertIsDisplayed().performClick()
+            composeRule.onNodeWithContentDescription("关闭大图").assertDoesNotExist()
+            composeRule.onNodeWithContentDescription("已上传图片").assertIsDisplayed()
+            composeRule.runOnIdle { assertThat(events).isEmpty() }
+        } finally {
+            bitmap.recycle()
+            file.delete()
+        }
+    }
+
+    @Test
+    fun busyIndicatorStaysInsideDisabledPublishButtonWithoutResizingIt() {
+        val open = ReplyEditorUiState(isOpen = true)
+        var state by mutableStateOf(open)
+        composeRule.setContent {
+            MaterialTheme { ReplyEditorBottomSheet(state, {}, {}) }
+        }
+        val publish = composeRule.onNodeWithText("发布").performScrollTo().assertIsEnabled()
+        val initial = publish.fetchSemanticsNode().boundsInRoot
+        val progress = composeRule.onNode(
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo),
+            useUnmergedTree = true,
+        )
+        progress.assertDoesNotExist()
+        for (busy in listOf(open.copy(isUploading = true), open.copy(isSubmitting = true))) {
+            composeRule.runOnIdle { state = busy }
+            val button = publish.assertIsNotEnabled().fetchSemanticsNode().boundsInRoot
+            val indicator = progress.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertThat(button.height).isEqualTo(initial.height)
+            assertThat(button.contains(indicator.center)).isTrue()
+        }
+        composeRule.runOnIdle { state = open }
+        publish.assertIsEnabled()
+        progress.assertDoesNotExist()
+    }
+
+    @Test
+    fun headerDrag_reboundsBelowThresholdAndClosesOnceAboveIt() {
+        val events = mutableListOf<ReplyEditorUiEvent>()
+        composeRule.setContent {
+            MaterialTheme {
+                ReplyEditorBottomSheet(ReplyEditorUiState(isOpen = true), events::add, {})
+            }
+        }
+        val title = composeRule.onNodeWithText("创建回复")
+        val initialTop = title.fetchSemanticsNode().boundsInRoot.top
+        title.performTouchInput { swipeDown(startY = centerY, endY = centerY + 40.dp.toPx()) }
+        assertThat(title.fetchSemanticsNode().boundsInRoot.top).isWithin(1f).of(initialTop)
+        composeRule.runOnIdle { assertThat(events).isEmpty() }
+        title.performTouchInput { swipeDown(startY = centerY, endY = centerY + 120.dp.toPx()) }
+        composeRule.runOnIdle { assertThat(events).containsExactly(ReplyEditorUiEvent.Close) }
     }
 
     @Test

@@ -1,10 +1,23 @@
 package app.mystery0.nodeflow.core.designsystem.component
 
+import androidx.compose.ui.unit.IntSize
 import app.mystery0.nodeflow.core.model.RichVideoSource
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 
 class RichContentMediaTest {
+    @Test
+    fun replyImageReusesValidPixelsOnlyWithinTheSamePageAndUrl() {
+        val cache = RichContentImageSizeCache()
+        val image = extractHtmlImageSpecs("""<img src="/reply.png">""").single()
+        cache.put(image.url, 300, 600)
+        cache.put(image.url, 0, 200)
+        assertThat(cache.sizePx(image.url)).isEqualTo(IntSize(300, 600))
+        assertThat(image.layoutSize(cache.sizePx(image.url), 360f, 3f)).isEqualTo(HtmlImageLayoutSize(100f, 200f))
+        assertThat(cache.sizePx("https://example.com/other.png")).isNull()
+        assertThat(RichContentImageSizeCache().sizePx(image.url)).isNull()
+    }
+
     @Test
     fun imageSizeCache_reusesResolvedAspectRatioAfterReattach() {
         val cache = RichContentImageSizeCache()

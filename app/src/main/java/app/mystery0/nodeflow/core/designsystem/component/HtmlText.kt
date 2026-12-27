@@ -3,6 +3,7 @@ package app.mystery0.nodeflow.core.designsystem.component
 import android.text.SpannableStringBuilder
 import android.text.method.LinkMovementMethod
 import android.text.style.URLSpan
+import android.util.TypedValue
 import android.view.View
 import android.widget.TextView
 import androidx.compose.foundation.clickable
@@ -15,16 +16,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -45,8 +49,50 @@ import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node
 import org.jsoup.nodes.TextNode
-import kotlin.math.ceil
 import kotlin.math.min
+
+internal val LocalReplyHtmlCache = staticCompositionLocalOf<ReplyHtmlCache?> { null }
+
+internal class ReplyHtmlCache(val capacity: Int = 256) {
+    init {
+        require(capacity > 0)
+    }
+
+    private data class Key(val html: String, val hosts: Set<String>, val contentKey: String?)
+
+    private val entries = LinkedHashMap<Key, Lazy<ReplyHtmlPresentation>>(16, 0.75f, true)
+
+    fun get(html: String, customImageHosts: Set<String>, contentKey: String?): ReplyHtmlPresentation {
+        val key = Key(html, customImageHosts, contentKey)
+        // 同一条回复只解析一次。解析在锁外执行，预热其他楼层时不阻塞可见项读取。
+        val entry = synchronized(entries) {
+            entries.getOrPut(key) {
+                if (entries.size >= capacity) entries.remove(entries.keys.first())
+                lazy { parseReplyHtml(html, customImageHosts, contentKey) }
+            }
+        }
+        return entry.value
+    }
+}
+
+private fun parseReplyHtml(html: String, customImageHosts: Set<String>, contentKey: String?): ReplyHtmlPresentation {
+    val document = Jsoup.parseBodyFragment(html, V2EX_BASE_URL)
+    val hasCandidate = contentKey != null && document.body().getAllElements().any { element ->
+        element.textNodes().any { node -> recognizeContentText(node.wholeText).any { it.kind == ContentTextKind.Base64 } }
+    }
+    val imageSpecs = extractHtmlImageSpecs(document, customImageHosts)
+    if (hasCandidate) {
+        val rich = RichContentParser.parseDocument(
+            document, html, customImageHosts, contentKey.orEmpty(),
+            imageOverrides = imageSpecs.associate { it.url to it.compact },
+        )
+        if (rich.containsBase64()) return ReplyHtmlPresentation("", emptyList(), rich)
+    }
+    document.linkifyContentLinks()
+    return ReplyHtmlPresentation(htmlWithoutImages(document), imageSpecs, null)
+}
+
+private class RenderedHtmlState(val contentHtml: String, var onUrlClick: (String) -> Boolean)
 
 @Composable
 fun HtmlText(
@@ -56,45 +102,53 @@ fun HtmlText(
     onUrlClick: (String) -> Boolean = { false },
     onImageClick: (String) -> Unit = {},
 ) {
-    val context = LocalContext.current
+    val bodyStyle = MaterialTheme.typography.bodyLarge
+    val lineHeightPx = with(LocalDensity.current) { bodyStyle.lineHeight.roundToPx() }
     val textColor = MaterialTheme.colorScheme.onSurface.toArgb()
     val linkColor = MaterialTheme.colorScheme.primary.toArgb()
     val customImageHosts = LocalCustomImageHosts.current
-    val presentation = remember(html, customImageHosts, contentKey) {
-        val document = Jsoup.parseBodyFragment(html, V2EX_BASE_URL)
-        val hasCandidate = contentKey != null && document.body().getAllElements().any { element ->
-            element.textNodes().any { node -> recognizeContentText(node.wholeText).any { it.kind == ContentTextKind.Base64 } }
-        }
-        val imageSpecs = extractHtmlImageSpecs(document, customImageHosts)
-        val rich = if (hasCandidate) RichContentParser.parseDocument(document, html, customImageHosts, contentKey.orEmpty(),
-            imageOverrides = imageSpecs.associate { it.url to it.compact })
-            .takeIf { it.containsBase64() } else null
-        if (rich != null) ReplyHtmlPresentation("", emptyList(), rich) else {
-            document.linkifyContentLinks()
-            ReplyHtmlPresentation(htmlWithoutImages(document), imageSpecs, null)
-        }
+    val cache = LocalReplyHtmlCache.current
+    val presentation = remember(cache, html, customImageHosts, contentKey) {
+        cache?.get(html, customImageHosts, contentKey) ?: parseReplyHtml(html, customImageHosts, contentKey)
     }
     val contentHtml = presentation.html
     val images = presentation.images
     val richDocument = presentation.richDocument
     Column(modifier = modifier) {
         if (richDocument != null) {
-            RichContent(richDocument, onUrlClick = onUrlClick, onImageClick = onImageClick)
+            RichContent(
+                richDocument,
+                onUrlClick = onUrlClick,
+                onImageClick = onImageClick,
+                imageSizeCache = LocalRichContentImageSizeCache.current ?: rememberRichContentImageSizeCache(richDocument),
+            )
         } else AndroidView(
             modifier = Modifier.fillMaxWidth(),
-            factory = {
+            factory = { context ->
                 TextView(context).apply {
                     movementMethod = LinkMovementMethod.getInstance()
-                    textSize = 16f
                     typeface = android.graphics.Typeface.DEFAULT
-                    setLineSpacing(0f, 1.12f)
                 }
             },
+            onReset = { view ->
+                view.text = null
+                view.tag = null
+            },
             update = { view ->
+                view.setTextSize(TypedValue.COMPLEX_UNIT_SP, bodyStyle.fontSize.value)
+                // 按主题目标行高设置基线距离，避免对字体自带的行距重复放大。
+                view.setLineHeight(lineHeightPx)
                 view.setTextColor(textColor)
                 view.setLinkTextColor(linkColor)
-                val spanned = HtmlCompat.fromHtml(contentHtml, HtmlCompat.FROM_HTML_MODE_COMPACT)
-                view.text = spanned.withUrlClickHandler(onUrlClick)
+                val rendered = view.tag as? RenderedHtmlState
+                if (rendered != null && rendered.contentHtml == contentHtml) {
+                    rendered.onUrlClick = onUrlClick
+                } else {
+                    val state = RenderedHtmlState(contentHtml, onUrlClick)
+                    val spanned = HtmlCompat.fromHtml(contentHtml, HtmlCompat.FROM_HTML_MODE_COMPACT)
+                    view.text = spanned.withUrlClickHandler { state.onUrlClick(it) }
+                    view.tag = state
+                }
             },
         )
         images.forEach { image ->
@@ -114,24 +168,22 @@ private fun HtmlImage(
     onImageClick: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
-    var sourceSize by remember(image.url) {
-        mutableStateOf(
-            image.widthPx?.let { width ->
-                image.heightPx?.let { height -> IntSize(width, height) }
-            },
-        )
+    val cache = LocalRichContentImageSizeCache.current
+    var decodedSize by remember(cache, image.url) {
+        mutableStateOf(cache?.sizePx(image.url))
     }
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val layoutSize = calculateHtmlImageLayoutSize(
-            sourceWidthPx = sourceSize?.width,
-            sourceHeightPx = sourceSize?.height,
-            maxWidthDp = maxWidth.value,
-            compact = image.compact,
-        )
+        val layoutSize = image.layoutSize(decodedSize, maxWidth.value, LocalDensity.current.density)
         val zoomable = !image.compact
-        val request = remember(context, image.url) {
+        // 解码上限取自容器，避免 16:9 占位高度限制竖图采样，或重挂时再次缩小。
+        val requestSize = with(LocalDensity.current) {
+            val bounds = htmlImageBounds(maxWidth.value, image.compact)
+            IntSize(bounds.widthDp.dp.roundToPx(), bounds.heightDp.dp.roundToPx())
+        }
+        val request = remember(context, image.url, requestSize) {
             ImageRequest.Builder(context)
                 .data(image.url)
+                .size(requestSize.width, requestSize.height)
                 .build()
         }
         SubcomposeAsyncImage(
@@ -142,18 +194,15 @@ private fun HtmlImage(
                 .height(layoutSize.heightDp.dp)
                 .clip(RoundedCornerShape(8.dp)),
             contentScale = ContentScale.Fit,
-            onState = { state ->
-                if (state is AsyncImagePainter.State.Success) {
-                    val loadedImage = state.result.image
-                    val width = loadedImage.width
-                    val height = loadedImage.height
-                    if (width > 0 && height > 0) {
-                        sourceSize = IntSize(width, height)
-                    }
-                }
-            },
         ) {
             val state by painter.state.collectAsState()
+            val loaded = (state as? AsyncImagePainter.State.Success)?.result?.image
+            if (loaded != null && loaded.width > 0 && loaded.height > 0) {
+                LaunchedEffect(cache, image.url, loaded) {
+                    decodedSize = IntSize(loaded.width, loaded.height)
+                    cache?.put(image.url, loaded.width, loaded.height)
+                }
+            }
             when (state) {
                 is AsyncImagePainter.State.Loading ->
                     ContentImageLoadingPlaceholder(modifier = Modifier.matchParentSize())
@@ -198,7 +247,7 @@ private fun CharSequence.withUrlClickHandler(onUrlClick: (String) -> Boolean): C
     return spannable
 }
 
-private data class ReplyHtmlPresentation(
+internal data class ReplyHtmlPresentation(
     val html: String,
     val images: List<HtmlImageSpec>,
     val richDocument: app.mystery0.nodeflow.core.model.RichContentDocument?,
@@ -207,10 +256,19 @@ private data class ReplyHtmlPresentation(
 internal data class HtmlImageSpec(
     val url: String,
     val alt: String?,
-    val widthPx: Int?,
-    val heightPx: Int?,
+    val cssWidth: Int?,
+    val cssHeight: Int?,
     val compact: Boolean,
-)
+) {
+    fun layoutSize(decodedPx: IntSize?, maxWidthDp: Float, density: Float): HtmlImageLayoutSize {
+        // HTML 属性是 CSS 像素，按 dp 预占空间。只有解码尺寸是物理像素。
+        return if (decodedPx != null) {
+            calculateHtmlImageLayoutSize(decodedPx.width, decodedPx.height, maxWidthDp, compact, density)
+        } else {
+            calculateHtmlImageLayoutSize(cssWidth, cssHeight, maxWidthDp, compact)
+        }
+    }
+}
 
 internal data class HtmlImageLayoutSize(
     val widthDp: Float,
@@ -255,8 +313,8 @@ private fun extractHtmlImageSpecs(document: org.jsoup.nodes.Document, customImag
         HtmlImageSpec(
             url = url,
             alt = image.attr("alt").takeIf { it.isNotBlank() },
-            widthPx = width,
-            heightPx = height,
+            cssWidth = width,
+            cssHeight = height,
             compact = compactByImage || compactByPlacement,
         )
     }
@@ -269,33 +327,34 @@ private fun extractHtmlImageSpecs(document: org.jsoup.nodes.Document, customImag
             HtmlImageSpec(
                 url = url,
                 alt = link.text().takeIf { it.isNotBlank() },
-                widthPx = null,
-                heightPx = null,
+                cssWidth = null,
+                cssHeight = null,
                 compact = false,
             )
         }
     return (imageSpecs + linkedImages).distinctBy { it.url }
 }
 
+private fun htmlImageBounds(maxWidthDp: Float, compact: Boolean) = HtmlImageLayoutSize(
+    widthDp = (if (compact) min(maxWidthDp, CompactImageMaxDp) else maxWidthDp).coerceAtLeast(1f),
+    heightDp = if (compact) CompactImageMaxDp else ContentImageMaxHeightDp,
+)
+
 internal fun calculateHtmlImageLayoutSize(
     sourceWidthPx: Int?,
     sourceHeightPx: Int?,
     maxWidthDp: Float,
     compact: Boolean,
+    density: Float = 1f,
 ): HtmlImageLayoutSize {
-    val sourceWidth = sourceWidthPx?.takeIf { it > 0 }?.toFloat()
-    val sourceHeight = sourceHeightPx?.takeIf { it > 0 }?.toFloat()
+    val sourceWidth = sourceWidthPx?.takeIf { it > 0 }?.div(density)
+    val sourceHeight = sourceHeightPx?.takeIf { it > 0 }?.div(density)
     val ratio = if (sourceWidth != null && sourceHeight != null) {
         sourceWidth / sourceHeight
     } else {
         DefaultImageAspectRatio
     }
-    val maxWidth = if (compact) {
-        min(maxWidthDp, CompactImageMaxDp)
-    } else {
-        maxWidthDp
-    }.coerceAtLeast(1f)
-    val maxHeight = if (compact) CompactImageMaxDp else ContentImageMaxHeightDp
+    val (maxWidth, maxHeight) = htmlImageBounds(maxWidthDp, compact)
     var width = min(sourceWidth ?: maxWidth, maxWidth)
     var height = width / ratio
     if (height > maxHeight) {
@@ -303,8 +362,8 @@ internal fun calculateHtmlImageLayoutSize(
         width = height * ratio
     }
     return HtmlImageLayoutSize(
-        widthDp = ceil(width).coerceAtLeast(1f),
-        heightDp = ceil(height).coerceAtLeast(1f),
+        widthDp = width.coerceAtLeast(1f),
+        heightDp = height.coerceAtLeast(1f),
     )
 }
 

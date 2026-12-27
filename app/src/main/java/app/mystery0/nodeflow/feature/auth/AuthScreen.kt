@@ -4,6 +4,8 @@ import android.content.ClipboardManager
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -13,6 +15,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -61,6 +64,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,6 +74,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -97,6 +102,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.mystery0.nodeflow.R
+import app.mystery0.nodeflow.core.designsystem.theme.NodeFlowMotion
 
 private val FieldShape = RoundedCornerShape(12.dp)
 private const val STEP_TRANSITION_MS = 260
@@ -117,6 +123,10 @@ fun AuthScreen(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val scrollState = rememberScrollState()
+    val titleThresholdPx = with(LocalDensity.current) { 48.dp.roundToPx() }
+    val titleScrolledOut by remember(scrollState, titleThresholdPx) {
+        derivedStateOf { scrollState.value > titleThresholdPx }
+    }
     val captchaBitmap = remember(state.challenge?.captchaImageBytes) {
         state.challenge?.captchaImageBytes?.let { bytes ->
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
@@ -156,12 +166,15 @@ fun AuthScreen(
         }
     }
     Scaffold(
-        modifier = modifier.imePadding(),
+        modifier = modifier,
         topBar = {
             TopAppBar(
                 title = {
-                    val showTitle = isTwoFactor || scrollState.value > 0
-                    if (showTitle) {
+                    AnimatedVisibility(
+                        visible = isTwoFactor || titleScrolledOut,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                    ) {
                         Text(stringResource(if (isTwoFactor) R.string.auth_two_factor else R.string.auth_login))
                     }
                 },
@@ -183,7 +196,8 @@ fun AuthScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
-                .consumeWindowInsets(paddingValues),
+                .consumeWindowInsets(paddingValues)
+                .imePadding(),
             contentAlignment = Alignment.TopCenter,
         ) {
             Column(
@@ -642,6 +656,7 @@ private fun TwoFactorContent(
     onSubmit: () -> Unit,
 ) {
     val context = LocalContext.current
+    var focused by remember { mutableStateOf(false) }
     val hasError = state.errorMessage != null
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedTextField(
@@ -649,7 +664,7 @@ private fun TwoFactorContent(
             onValueChange = { onEvent(AuthUiEvent.TwoFactorCodeChanged(it)) },
             enabled = !state.isSubmitting,
             isError = hasError,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
             shape = FieldShape,
             label = { Text(stringResource(R.string.auth_two_factor_code)) },
             placeholder = {
@@ -698,6 +713,7 @@ private fun TwoFactorContent(
         )
         TwoFactorSlotProgress(
             filledCount = state.twoFactorCode.length,
+            focused = focused,
             isError = hasError,
         )
         Row(
@@ -729,6 +745,7 @@ private fun TwoFactorContent(
 @Composable
 private fun TwoFactorSlotProgress(
     filledCount: Int,
+    focused: Boolean,
     isError: Boolean,
 ) {
     val activeColor = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
@@ -740,14 +757,23 @@ private fun TwoFactorSlotProgress(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         repeat(TWO_FACTOR_LENGTH) { index ->
+            val filled = index < filledCount
+            val border by animateColorAsState(
+                targetValue = if (filled || (focused && index == filledCount)) activeColor else inactiveColor,
+                animationSpec = tween(NodeFlowMotion.MICRO_DURATION_MS),
+                label = "codeSlotBorder",
+            )
+            val background by animateColorAsState(
+                targetValue = if (filled) activeColor else inactiveColor,
+                animationSpec = tween(NodeFlowMotion.MICRO_DURATION_MS),
+                label = "codeSlotFill",
+            )
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .height(3.dp)
-                    .background(
-                        color = if (index < filledCount) activeColor else inactiveColor,
-                        shape = CircleShape,
-                    ),
+                    .background(background, CircleShape)
+                    .border(1.dp, border, CircleShape),
             )
         }
     }
