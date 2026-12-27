@@ -43,7 +43,9 @@ Release 验证使用 `.\gradlew.bat :app:assembleRelease`。`signing.gradle` 按
 
 ## 主分支 CI 与预发布
 
-`.github/workflows/android_master.yml` 在 main 推送、面向 main 的 PR 和手动运行时执行 Release 构建。main 推送仍支持提交消息中的 `ci skip`；只有 main 上成功的非 PR 运行才创建 `pre-*` 预发布。手动运行其他分支只构建，不发布。
+`.github/workflows/android_master.yml` 在 main 推送（需最后一个提交消息包含 `ci`，不区分大小写）、面向 main 的 PR 和手动运行时执行 Release APK 构建；只有 main 上成功的非 PR 运行才创建 `pre-*` 预发布。手动运行其他分支只构建，不发布。
+
+`.github/workflows/google-play-internal.yml` 同样在 main 推送（提交消息包含 `ci`）或手动 `workflow_dispatch` 时运行，先执行 `:app:testDebugUnitTest` 与 `:image-hosting:test`，再用 `:app:bundleRelease` 构建签名 AAB 并通过 `r0adkll/upload-google-play` 发布到 Google Play `internal` 内部测试渠道（使用 `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` Secret）。详细授权与排障说明见[Google Play 发布准备](google-play.md)。
 
 非 PR 构建使用现有签名 Secrets：`KEYSTORE_BASE64`（兼容 `SIGN_KEY_STORE_BASE64`）、`SIGN_KEY_STORE_PASSWORD`（兼容 `KEYSTORE_PASSWORD`）、`SIGN_KEY_ALIAS`（兼容 `KEY_ALIAS`）和 `SIGN_KEY_PASSWORD`（兼容 `KEY_PASSWORD`）。工作流只负责解码 keystore 并向 Gradle 传入签名配置，不额外预检密码、别名或证书。PR 使用一次性临时密钥，不能替代正式签名的安装包。keystore 在构建和产物收集后清理，不上传到 Artifact。
 

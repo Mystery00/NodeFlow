@@ -35,6 +35,17 @@ NodeFlow 由 Mystery0 独立开发，与 V2EX 官方无从属关系。部分内�
 
 应用的 `minSdk` 为 29，`targetSdk` 为 37。Google Play 自 2026 年 8 月 31 日起要求新手机应用至少以 API 36 为目标。首次上传时确认 Play App Signing 和上传密钥，并记录 Play 应用签名证书与既有 APK 签名证书的关系。若要保留现有用户的跨渠道覆盖安装能力，两条渠道分发的应用签名证书须一致。[目标 API 要求](https://support.google.com/googleplay/android-developer/answer/11926878?hl=zh-Hans) · [Play App Signing](https://support.google.com/googleplay/android-developer/answer/9842756?hl=zh-Hans)
 
+## 内部测试自动发布（GitHub Actions）
+
+[Google Play 内部测试工作流](../../.github/workflows/google-play-internal.yml)在以下两种情况触发：
+
+1. 推送至 `main` 且最后一个提交消息包含 `ci`（不区分大小写，例如 `feat: ... [ci]`）。
+2. 手动通过 GitHub Actions `workflow_dispatch` 触发（默认不传 `changesNotSentForReview`，仅当 Play 返回必须显式设置该参数时勾选 `changes_not_sent_for_review`）。
+
+工作流先运行 `:app:testDebugUnitTest` 与 `:image-hosting:test`，再执行 `:app:bundleRelease` 并发布至 `internal` 渠道（`status: completed`，发布名称采用 `版本号 (versionCode) · CI 北京时间`），共用 `google-play-internal` 并发队列避免编辑事务冲突，同时将 R8 报告归档为 90 天 Actions Artifact。
+
+所需仓库 Secrets：除已有签名 Secrets（`SIGN_KEY_STORE_BASE64` / `SIGN_KEY_STORE_PASSWORD` / `SIGN_KEY_ALIAS` / `SIGN_KEY_PASSWORD`）外，需要配置 `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`（Google Cloud 服务账号 JSON 原文，对应已启用 `androidpublisher.googleapis.com` 的独立项目，且需在 Play Console → 用户和权限中为 `app.mystery0.nodeflow` 授予“查看应用信息（只读）”和“向测试轨道发布应用”权限）。首次使用 API 上传前，需已在 Play Console 创建应用并手动上传过首个 AAB。
+
 ## 提交审核前
 
 1. 创建应用并由开发者核对创建表单中的声明。随后保存商品详情，确认公开支持邮箱、分发地区、应用访问权限、目标受众及内容分级。浏览公开内容可使用访客模式。对需登录的回复、收藏与通知功能，准备审核专用账号及操作说明，覆盖验证码等可能影响审核的步骤。[应用内容设置](https://support.google.com/googleplay/android-developer/answer/9859455?hl=zh-Hans)
