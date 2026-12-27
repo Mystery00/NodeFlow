@@ -5,6 +5,7 @@ import app.mystery0.nodeflow.feature.search.SearchViewModel
 import android.widget.Toast
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -27,7 +28,6 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.paging.compose.collectAsLazyPagingItems
 import app.mystery0.nodeflow.R
-import app.mystery0.nodeflow.core.designsystem.theme.NodeFlowMotion
 import app.mystery0.nodeflow.core.link.V2exLink
 import app.mystery0.nodeflow.core.model.AppSettings
 import app.mystery0.nodeflow.feature.auth.AuthScreen
@@ -289,52 +289,102 @@ fun NodeFlowNavHost(
 // 类 Activity 的视差转场：前台页从右侧滑入并轻微放大，背景页向左位移并缩小，
 // 配合 Navigation 的可 seek 转场即为预见式返回动画。
 private fun activityLikeEnterTransition(): EnterTransition {
-    val duration = NodeFlowMotion.PAGE_ENTER_DURATION_MS
     return slideInHorizontally(
-        initialOffsetX = { it },
-        animationSpec = pageTween(duration),
-    ) + fadeIn(pageTween(duration)) + scaleIn(
-        initialScale = ACTIVITY_FOREGROUND_INITIAL_SCALE,
-        animationSpec = pageTween(duration),
-    )
+        initialOffsetX = { fullWidth -> fullWidth },
+        animationSpec = tween(
+            durationMillis = ACTIVITY_FOREGROUND_DURATION_MS,
+            easing = FastOutSlowInEasing,
+        ),
+    ) +
+            fadeIn(animationSpec = tween(durationMillis = NAV_ENTER_FADE_DURATION_MS)) +
+            scaleIn(
+                initialScale = ACTIVITY_FOREGROUND_INITIAL_SCALE,
+                animationSpec = tween(
+                    durationMillis = ACTIVITY_FOREGROUND_DURATION_MS,
+                    easing = FastOutSlowInEasing,
+                ),
+            )
 }
 
 private fun activityLikeExitTransition(): ExitTransition {
-    val duration = NodeFlowMotion.PAGE_ENTER_DURATION_MS
     return slideOutHorizontally(
-        targetOffsetX = { -it / ACTIVITY_BACKGROUND_OFFSET_DIVISOR },
-        animationSpec = pageTween(duration),
-    ) + fadeOut(pageTween(duration)) + scaleOut(
-        targetScale = ACTIVITY_BACKGROUND_TARGET_SCALE,
-        animationSpec = pageTween(duration),
-    )
+        targetOffsetX = { fullWidth -> -fullWidth / ACTIVITY_BACKGROUND_OFFSET_DIVISOR },
+        animationSpec = tween(
+            durationMillis = ACTIVITY_BACKGROUND_DURATION_MS,
+            easing = FastOutSlowInEasing,
+        ),
+    ) +
+            activityBackgroundFadeOut() +
+            scaleOut(
+                targetScale = ACTIVITY_BACKGROUND_TARGET_SCALE,
+                animationSpec = tween(
+                    durationMillis = ACTIVITY_BACKGROUND_DURATION_MS,
+                    easing = FastOutSlowInEasing,
+                ),
+            )
 }
 
 private fun activityLikePopEnterTransition(): EnterTransition {
-    val duration = NodeFlowMotion.PAGE_POP_DURATION_MS
     return slideInHorizontally(
-        initialOffsetX = { -it / ACTIVITY_BACKGROUND_OFFSET_DIVISOR },
-        animationSpec = pageTween(duration),
-    ) + fadeIn(pageTween(duration)) + scaleIn(
-        initialScale = ACTIVITY_BACKGROUND_TARGET_SCALE,
-        animationSpec = pageTween(duration),
-    )
+        initialOffsetX = { fullWidth -> -fullWidth / ACTIVITY_BACKGROUND_OFFSET_DIVISOR },
+        animationSpec = tween(
+            durationMillis = ACTIVITY_BACKGROUND_DURATION_MS,
+            easing = FastOutSlowInEasing,
+        ),
+    ) +
+            fadeIn(animationSpec = tween(durationMillis = NAV_ENTER_FADE_DURATION_MS)) +
+            scaleIn(
+                initialScale = ACTIVITY_BACKGROUND_TARGET_SCALE,
+                animationSpec = tween(
+                    durationMillis = ACTIVITY_BACKGROUND_DURATION_MS,
+                    easing = FastOutSlowInEasing,
+                ),
+            )
 }
 
 private fun activityLikePopExitTransition(): ExitTransition {
-    val duration = NodeFlowMotion.PAGE_POP_DURATION_MS
     return slideOutHorizontally(
-        targetOffsetX = { it },
-        animationSpec = pageTween(duration),
-    ) + fadeOut(pageTween(duration)) + scaleOut(
-        targetScale = ACTIVITY_FOREGROUND_POP_EXIT_SCALE,
-        animationSpec = pageTween(duration),
+        targetOffsetX = { fullWidth -> fullWidth },
+        animationSpec = tween(
+            durationMillis = ACTIVITY_FOREGROUND_DURATION_MS,
+            easing = FastOutSlowInEasing,
+        ),
+    ) +
+            activityForegroundFadeOut() +
+            scaleOut(
+                targetScale = ACTIVITY_FOREGROUND_POP_EXIT_SCALE,
+                animationSpec = tween(
+                    durationMillis = ACTIVITY_FOREGROUND_DURATION_MS,
+                    easing = FastOutSlowInEasing,
+                ),
+            )
+}
+
+private fun activityBackgroundFadeOut(): ExitTransition {
+    return fadeOut(
+        animationSpec = tween(
+            durationMillis = NAV_EXIT_FADE_DURATION_MS,
+            delayMillis = NAV_EXIT_FADE_DELAY_MS,
+        ),
     )
 }
 
-private fun <T> pageTween(duration: Int) = tween<T>(duration, easing = NodeFlowMotion.EmphasizedDecelerate)
+private fun activityForegroundFadeOut(): ExitTransition {
+    return fadeOut(
+        animationSpec = tween(
+            durationMillis = NAV_EXIT_FADE_DURATION_MS,
+            delayMillis = NAV_FOREGROUND_EXIT_FADE_DELAY_MS,
+        ),
+    )
+}
 
+private const val ACTIVITY_FOREGROUND_DURATION_MS = 300
+private const val ACTIVITY_BACKGROUND_DURATION_MS = 260
 private const val ACTIVITY_BACKGROUND_OFFSET_DIVISOR = 4
 private const val ACTIVITY_FOREGROUND_INITIAL_SCALE = 0.96f
 private const val ACTIVITY_FOREGROUND_POP_EXIT_SCALE = 0.90f
 private const val ACTIVITY_BACKGROUND_TARGET_SCALE = 0.92f
+private const val NAV_ENTER_FADE_DURATION_MS = 90
+private const val NAV_EXIT_FADE_DURATION_MS = 90
+private const val NAV_EXIT_FADE_DELAY_MS = 120
+private const val NAV_FOREGROUND_EXIT_FADE_DELAY_MS = 210
